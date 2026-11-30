@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { Flag, AlertTriangle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -751,6 +751,16 @@ const RaceScene = ({
     },
     [activeWinnerId, isSpinning, startPhase, FINISH_LINE_DIST, slices, stopContinuousAudio, onFinishBannerChange]
   );
+
+  const { gl, scene, camera } = useThree();
+  useEffect(() => {
+    if (isSoftwareGl) return;
+    try {
+      gl.compile(scene, camera);
+    } catch {
+      // Ignore compile errors if context is unavailable
+    }
+  }, [gl, scene, camera, raceTrackStyle, isSoftwareGl]);
 
   const textScale = textSize / 100;
   const isCelebrating = !isSpinning && Boolean(winner) && !isReplayActive;

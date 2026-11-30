@@ -20,9 +20,9 @@ const INTERLAGOS_START_ANCHOR: [number, number] = [25, 154];
 const DAYTONA_START_ANCHOR: [number, number] = [0, 148];
 
 // Lake basin center inside the infield near Descida do Lago (T4)
-export const LAKE_CENTER = { x: -86, z: -102, y: -1.15, radiusX: 36, radiusZ: 24 };
+export const LAKE_CENTER = { x: -88, z: -112, y: -1.15, radiusX: 35, radiusZ: 23 };
 // Lake Lloyd center inside Daytona Tri-Oval infield
-export const DAYTONA_LAKE_CENTER = { x: 0, z: -20, y: -1.05, radiusX: 72, radiusZ: 32 };
+export const DAYTONA_LAKE_CENTER = { x: 0, z: -22, y: -1.05, radiusX: 72, radiusZ: 32 };
 
 export interface TrackSample {
   s: number;
@@ -77,66 +77,69 @@ export interface CircuitConfig {
 
 /**
  * Autódromo José Carlos Pace (Interlagos) — Counter-Clockwise 3D Control Points [x, y, z].
+ * Re-proportioned infield sector spacing guarantees >= 34m centerline clearance between all
+ * adjacent corners (Ferradura / Laranjinha / Pinheirinho / Bico de Pato / Mergulho) and
+ * clean separation from the Pit Complex & Main Grandstand.
  */
 const INTERLAGOS_CONTROL_POINTS: [number, number, number][] = [
-  [-92, 6.4, 154],
-  [-36, 9.8, 154],
+  [-100, 6.2, 154],  // Junção exit onto Subida dos Boxes
+  [-38, 9.8, 154],   // Mid Subida dos Boxes
   [25, 13.4, 154],   // Start/Finish Line (uphill climb)
   [90, 15.8, 154],   // Crest before S do Senna
-  [142, 15.6, 150],  // T1 braking zone
+  [144, 15.6, 150],  // T1 braking zone
 
   // S do Senna (T1 Left -> steep downhill -> T2 Right)
-  [172, 13.0, 128],
-  [168, 10.0, 94],
-  [188, 8.0, 74],
-  [214, 6.6, 52],
+  [174, 13.0, 128],
+  [172, 10.0, 94],
+  [196, 8.0, 74],
+  [224, 6.6, 52],
 
   // Curva do Sol (T3 Sweeping Left onto Reta Oposta)
-  [224, 5.4, 18],
-  [202, 4.4, -20],
-  [164, 3.8, -46],
+  [232, 5.2, 14],
+  [208, 4.2, -26],
+  [168, 3.6, -54],
 
   // Reta Oposta (Long high-speed back straight, DRS Zone 2)
-  [100, 2.8, -82],
-  [30, 1.9, -120],
-  [-44, 1.1, -154],
+  [102, 2.7, -92],
+  [30, 1.8, -132],
+  [-46, 1.0, -166],
 
-  // Descida do Lago (T4 Left — lowest elevation point beside the lake)
-  [-114, 0.35, -166],
-  [-156, 0.0, -134],
-  [-142, 0.9, -86],
+  // Descida do Lago (T4-T5 Sweeping Left — lowest elevation point beside Lago de Interlagos)
+  [-118, 0.3, -178],
+  [-162, 0.0, -142],
+  [-148, 1.0, -90],
 
-  // Subida para Ferradura (T5-T7 fast climb)
-  [-102, 2.9, -60],
-  [-44, 5.1, -48],
+  // Subida para Ferradura (T6-T7 fast climb)
+  [-108, 3.0, -66],
+  [-44, 5.2, -56],
 
   // Ferradura (T8 Sweeping Right horseshoe)
-  [18, 6.8, -46],
-  [46, 7.6, -14],
-  [12, 8.3, 4],
+  [24, 6.8, -56],
+  [58, 7.6, -22],
+  [20, 8.4, -2],
 
   // Laranjinha (T9 Left)
-  [-48, 9.2, -8],
-  [-96, 9.9, 8],
+  [-46, 9.2, -12],
+  [-104, 9.9, 2],
 
-  // Pinheirinho (T10 Tight Left)
-  [-114, 10.1, 44],
-  [-74, 9.6, 58],
-  [-22, 8.6, 50],
+  // Pinheirinho (T10 Tight Left — clean separation from Laranjinha & Mergulho)
+  [-124, 10.1, 34],
+  [-78, 9.5, 44],
+  [-22, 8.4, 34],
 
   // Bico de Pato (T11-T12 Slow Right Hairpin)
-  [22, 7.8, 48],
-  [36, 6.8, 82],
-  [-24, 5.8, 92],
+  [32, 7.6, 38],
+  [46, 6.6, 72],
+  [-20, 5.6, 82],
 
   // Mergulho (T13 Fast dipping Left)
-  [-86, 4.4, 92],
-  [-142, 3.1, 102],
+  [-88, 4.2, 84],
+  [-146, 3.0, 98],
 
   // Junção (T14 Heavy-traction Left launching uphill)
-  [-170, 2.4, 126],
-  [-160, 3.2, 146],
-  [-126, 4.6, 154],
+  [-176, 2.3, 124],
+  [-166, 3.2, 146],
+  [-132, 4.6, 154],
 ];
 
 /**
@@ -217,8 +220,8 @@ function buildInterlagosData() {
     rawTan.push(rawCurve.getTangentAt(u).normalize());
   }
 
-  DRS_ZONE_2_START = findClosestFraction(rawPos, 138, -52);
-  DRS_ZONE_2_END = findClosestFraction(rawPos, -32, -142);
+  DRS_ZONE_2_START = findClosestFraction(rawPos, 138, -62);
+  DRS_ZONE_2_END = findClosestFraction(rawPos, -32, -154);
 
   const samples: TrackSample[] = [];
   const rawAngles: number[] = [];
@@ -364,7 +367,6 @@ function buildDaytonaData() {
     rawBank[i] = straightBank * (1 - turnWeight) + RAD_31 * turnWeight;
   }
 
-  // Multi-pass Gaussian-like smoothing on banking so transitions feel fluid at 320 km/h
   let currBank = rawBank;
   for (let pass = 0; pass < 5; pass++) {
     const nextBank = new Float64Array(TRACK_SAMPLES);
@@ -398,7 +400,6 @@ function buildDaytonaData() {
     const angle = Math.atan2(-htz, htx);
     rawAngles.push(angle);
 
-    // Longitudinal slope resulting from smooth banking centerline lift
     const prevY = centerY[(i - 2 + TRACK_SAMPLES) % TRACK_SAMPLES];
     const nextY = centerY[(i + 2) % TRACK_SAMPLES];
     const dy = nextY - prevY;
@@ -411,7 +412,6 @@ function buildDaytonaData() {
     const progressFrac = i / TRACK_SAMPLES;
     const sector: 1 | 2 | 3 = progressFrac < 0.34 ? 1 : progressFrac < 0.67 ? 2 : 3;
 
-    // Wide middle/low racing groove default (pack cars dynamically run 2-wide & 3-wide)
     const grooveBias = -0.18 * smoothstep(135, 220, Math.abs(p.x));
 
     samples.push({
@@ -485,6 +485,42 @@ export function getCircuitConfig(trackStyle: RaceTrackStyle = 'interlagos'): Cir
 // Legacy default Interlagos exports kept intact
 export const TRACK_P = INTERLAGOS_CIRCUIT.totalLength;
 export const CIRCUIT_SAMPLES = INTERLAGOS_CIRCUIT.samples;
+
+// ============================================================================
+// Uniform 2D Spatial Grid Accelerator for O(1) Nearest-Track & Clearance Queries
+// ============================================================================
+const GRID_CELL_SIZE = 26;
+
+interface TrackSpatialGrid {
+  cells: Map<number, number[]>;
+  samples: TrackSample[];
+}
+
+function hashCell(cx: number, cz: number): number {
+  return ((cx + 512) << 12) ^ (cz + 512);
+}
+
+function buildSpatialGrid(samples: TrackSample[]): TrackSpatialGrid {
+  const cells = new Map<number, number[]>();
+  for (let i = 0; i < samples.length; i++) {
+    const s = samples[i];
+    const cx = Math.floor(s.x / GRID_CELL_SIZE);
+    const cz = Math.floor(s.z / GRID_CELL_SIZE);
+    const key = hashCell(cx, cz);
+    let list = cells.get(key);
+    if (!list) {
+      list = [];
+      cells.set(key, list);
+    }
+    list.push(i);
+  }
+  return { cells, samples };
+}
+
+const SPATIAL_GRIDS: Record<RaceTrackStyle, TrackSpatialGrid> = {
+  interlagos: buildSpatialGrid(INTERLAGOS_CIRCUIT.samples),
+  daytona: buildSpatialGrid(DAYTONA_CIRCUIT.samples),
+};
 
 const TERRAIN_SAMPLE_STEP = 4;
 
@@ -587,40 +623,131 @@ export function getNearestTrackInfo(
   x: number,
   z: number,
   trackStyle: RaceTrackStyle = 'interlagos'
-): { dist: number; trackY: number; sample: TrackSample } {
-  const samples = getCircuitConfig(trackStyle).samples;
-  let bestIdx = 0;
+): { dist: number; trackY: number; sample: TrackSample; index: number } {
+  const grid = SPATIAL_GRIDS[trackStyle] || SPATIAL_GRIDS.interlagos;
+  const samples = grid.samples;
+  const cx = Math.floor(x / GRID_CELL_SIZE);
+  const cz = Math.floor(z / GRID_CELL_SIZE);
+
+  let bestIdx = -1;
   let bestDistSq = Infinity;
-  for (let i = 0; i < TRACK_SAMPLES; i += TERRAIN_SAMPLE_STEP) {
-    const s = samples[i];
-    const dx = x - s.x;
-    const dz = z - s.z;
-    const dSq = dx * dx + dz * dz;
-    if (dSq < bestDistSq) {
-      bestDistSq = dSq;
-      bestIdx = i;
+
+  // Fast 3x3 cell neighborhood lookup (~20 samples max)
+  for (let dxCell = -1; dxCell <= 1; dxCell++) {
+    for (let dzCell = -1; dzCell <= 1; dzCell++) {
+      const bucket = grid.cells.get(hashCell(cx + dxCell, cz + dzCell));
+      if (!bucket) continue;
+      for (let b = 0; b < bucket.length; b++) {
+        const idx = bucket[b];
+        const s = samples[idx];
+        const dx = x - s.x;
+        const dz = z - s.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestIdx = idx;
+        }
+      }
     }
   }
 
-  let refinedIdx = bestIdx;
-  for (let offset = -TERRAIN_SAMPLE_STEP; offset <= TERRAIN_SAMPLE_STEP; offset++) {
-    const idx = (bestIdx + offset + TRACK_SAMPLES) % TRACK_SAMPLES;
-    const s = samples[idx];
-    const dx = x - s.x;
-    const dz = z - s.z;
-    const dSq = dx * dx + dz * dz;
-    if (dSq < bestDistSq) {
-      bestDistSq = dSq;
-      refinedIdx = idx;
+  // Fallback for far-out terrain vertices outside the 3x3 neighborhood
+  if (bestIdx === -1) {
+    bestIdx = 0;
+    for (let i = 0; i < TRACK_SAMPLES; i += TERRAIN_SAMPLE_STEP) {
+      const s = samples[i];
+      const dx = x - s.x;
+      const dz = z - s.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestIdx = i;
+      }
     }
+    let refinedIdx = bestIdx;
+    for (let offset = -TERRAIN_SAMPLE_STEP; offset <= TERRAIN_SAMPLE_STEP; offset++) {
+      const idx = (bestIdx + offset + TRACK_SAMPLES) % TRACK_SAMPLES;
+      const s = samples[idx];
+      const dx = x - s.x;
+      const dz = z - s.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        refinedIdx = idx;
+      }
+    }
+    bestIdx = refinedIdx;
   }
 
-  const sample = samples[refinedIdx];
+  const sample = samples[bestIdx];
   return {
     dist: Math.sqrt(bestDistSq),
     trackY: sample.y,
     sample,
+    index: bestIdx,
   };
+}
+
+/**
+ * Returns the minimum horizontal distance from (x, z) to any track sample outside
+ * the local spline window [selfIdx - exclusionHalfSpan, selfIdx + exclusionHalfSpan].
+ * Used to guarantee barriers, gravel beds, and runoffs never invade adjacent corners.
+ */
+export function getNearestNonLocalTrackDist(
+  x: number,
+  z: number,
+  selfIdx: number,
+  exclusionHalfSpan = 34,
+  trackStyle: RaceTrackStyle = 'interlagos'
+): number {
+  const grid = SPATIAL_GRIDS[trackStyle] || SPATIAL_GRIDS.interlagos;
+  const samples = grid.samples;
+  const cx = Math.floor(x / GRID_CELL_SIZE);
+  const cz = Math.floor(z / GRID_CELL_SIZE);
+
+  let bestDistSq = Infinity;
+  for (let dxCell = -2; dxCell <= 2; dxCell++) {
+    for (let dzCell = -2; dzCell <= 2; dzCell++) {
+      const bucket = grid.cells.get(hashCell(cx + dxCell, cz + dzCell));
+      if (!bucket) continue;
+      for (let b = 0; b < bucket.length; b++) {
+        const idx = bucket[b];
+        let diff = Math.abs(idx - selfIdx);
+        if (diff > TRACK_SAMPLES / 2) diff = TRACK_SAMPLES - diff;
+        if (diff <= exclusionHalfSpan) continue;
+
+        const s = samples[idx];
+        const dx = x - s.x;
+        const dz = z - s.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+        }
+      }
+    }
+  }
+  return Math.sqrt(bestDistSq);
+}
+
+/**
+ * Dynamic outer & inner barrier offsets around Interlagos so barriers widen cleanly
+ * behind runoff/gravel corner traps (21.6m) and hug closely along straights/infield islands (12.6m).
+ */
+export function getInterlagosBarrierOffset(sampleIdx: number, side: 'outer' | 'inner'): number {
+  const f = ((sampleIdx % TRACK_SAMPLES) + TRACK_SAMPLES) % TRACK_SAMPLES / TRACK_SAMPLES;
+  if (side === 'outer') {
+    // Wide runoff + gravel envelope at S do Senna, Curva do Sol, Descida do Lago, Junção
+    const senna = smoothstep(0.045, 0.068, f) * (1 - smoothstep(0.135, 0.165, f));
+    const sol = smoothstep(0.165, 0.185, f) * (1 - smoothstep(0.228, 0.252, f));
+    const lago = smoothstep(0.382, 0.405, f) * (1 - smoothstep(0.478, 0.502, f));
+    const juncao = smoothstep(0.818, 0.842, f) * (1 - smoothstep(0.902, 0.928, f));
+    const widen = Math.max(senna, sol, lago, juncao);
+    return 12.6 + widen * 9.0; // 12.6m on straights -> 21.6m around outer gravel traps
+  }
+
+  // Inner side: widen around Bico de Pato (outer side of right-hand hairpin is -offset)
+  const bico = smoothstep(0.715, 0.738, f) * (1 - smoothstep(0.788, 0.812, f));
+  return -12.6 - bico * 4.6; // -12.6m normally -> -17.2m behind Bico de Pato gravel
 }
 
 export function terrainHeightAt(
@@ -632,41 +759,28 @@ export function terrainHeightAt(
     const { dist, sample } = getNearestTrackInfo(x, z, 'daytona');
     const signedLat = (x - sample.x) * sample.nx + (z - sample.z) * sample.nz;
     const cosB = Math.max(0.5, Math.cos(sample.bankAngle));
-    const sinB = Math.sin(sample.bankAngle);
+    const outerWallLat = (DAYTONA_HALF_WIDTH + 0.85) * cosB;
 
     // Carved Lake Lloyd depression inside the Daytona infield
     const ldx = (x - DAYTONA_LAKE_CENTER.x) / DAYTONA_LAKE_CENTER.radiusX;
     const ldz = (z - DAYTONA_LAKE_CENTER.z) / DAYTONA_LAKE_CENTER.radiusZ;
     const lakeRadial = Math.sqrt(ldx * ldx + ldz * ldz);
 
-    let h = 0;
+    // Keep the entire infield, apron, pit road, track bed, and stadium apron strictly level (-0.06m)
+    // so coarse terrain triangles can never poke through the 31° banked surface or inner apron.
+    // The outer 31° grassy embankment is rendered via spline-aligned createDaytonaEmbankmentGeometry.
+    let h = -0.06;
 
-    // Gentle Florida coastal berm sloping down outside the outer SAFER wall
-    if (signedLat > -DAYTONA_HALF_WIDTH && dist < DAYTONA_HALF_WIDTH + 22) {
-      const bankSlopeY = Math.max(0, sample.y + (signedLat / cosB) * sinB - 0.38);
-      if (signedLat <= DAYTONA_HALF_WIDTH + 2) {
-        h = bankSlopeY;
-      } else {
-        const outerEdgeY = sample.y + DAYTONA_HALF_WIDTH * sinB - 0.35;
-        const bermDrop = smoothstep(DAYTONA_HALF_WIDTH + 2, DAYTONA_HALF_WIDTH + 22, signedLat);
-        h = outerEdgeY * (1 - bermDrop);
-      }
+    // Gentle coastal treeline mounds well outside the stadium & outer berm perimeter
+    if (signedLat > outerWallLat + 22 && dist > DAYTONA_HALF_WIDTH + 26) {
+      const radialOut = Math.hypot(x * 0.72, z * 1.12);
+      h += smoothstep(285, 400, radialOut) * 4.5;
     }
-
-    // Slight scenic coastal mounds far beyond the stadium perimeter
-    const radialOut = Math.hypot(x * 0.72, z * 1.12);
-    h += smoothstep(235, 360, radialOut) * 4.5;
 
     if (lakeRadial < 1.32) {
       const basinFactor = 1 - smoothstep(0.68, 1.32, lakeRadial);
       const basinTargetY = DAYTONA_LAKE_CENTER.y - 1.35;
       h = h * (1 - basinFactor) + basinTargetY * basinFactor;
-    }
-
-    // Strict clearance directly beneath banked asphalt & inner apron
-    if (dist < DAYTONA_HALF_WIDTH + 3.0) {
-      const surfaceY = Math.max(0, sample.y + (signedLat / cosB) * sinB);
-      h = Math.min(h, Math.max(-0.08, surfaceY - 0.28));
     }
 
     return h;
@@ -675,32 +789,33 @@ export function terrainHeightAt(
   const { dist, trackY } = getNearestTrackInfo(x, z, 'interlagos');
 
   const rollingHills =
-    Math.sin(x * 0.011 + 0.5) * Math.cos(z * 0.013 - 0.3) * 4.5 +
-    Math.sin(x * 0.024 - z * 0.018) * 1.8;
+    Math.sin(x * 0.011 + 0.5) * Math.cos(z * 0.013 - 0.3) * 4.2 +
+    Math.sin(x * 0.024 - z * 0.018) * 1.6;
 
   const radialOut = Math.hypot(x * 0.78, z * 0.92);
-  const perimeterRise = smoothstep(185, 340, radialOut) * 18.0;
+  const perimeterRise = smoothstep(195, 345, radialOut) * 18.0;
 
   const ldx = (x - LAKE_CENTER.x) / LAKE_CENTER.radiusX;
   const ldz = (z - LAKE_CENTER.z) / LAKE_CENTER.radiusZ;
   const lakeRadial = Math.sqrt(ldx * ldx + ldz * ldz);
 
-  const pitXBlend = smoothstep(-72, -54, x) * (1 - smoothstep(114, 126, x));
-  const pitZBlend = smoothstep(106, 111, z) * (1 - smoothstep(134, 139, z));
+  // Pit corridor flattening between Pit Entry (x=-114, z=151) and Pit Exit (x=154, z=146)
+  const pitXBlend = smoothstep(-120, -90, x) * (1 - smoothstep(132, 160, x));
+  const pitZBlend = smoothstep(112, 118, z) * (1 - smoothstep(147, 155, z));
   const pitBlend = pitXBlend * pitZBlend;
 
-  const baseTrackBed = trackY - 0.16;
-  const naturalTarget = Math.max(-2.4, trackY * 0.68 + 2.2 + rollingHills + perimeterRise);
+  const baseTrackBed = trackY - 0.38;
+  const naturalTarget = Math.max(-2.2, trackY * 0.72 + 1.6 + rollingHills + perimeterRise);
 
-  const roadBlend = smoothstep(TRACK_HALF_WIDTH + 3.8, 52, dist);
+  const roadBlend = smoothstep(TRACK_HALF_WIDTH + 4.2, 36, dist);
   let h = baseTrackBed * (1 - roadBlend) + naturalTarget * roadBlend;
 
   if (pitBlend > 0) {
     const pitTrackY =
       x <= 25
-        ? 6.4 + Math.max(0, Math.min(1, (x + 92) / 117)) * 7.0
-        : 13.4 + Math.max(0, Math.min(1, (x - 25) / 65)) * 2.4;
-    h = h * (1 - pitBlend) + (pitTrackY - 0.28) * pitBlend;
+        ? 5.4 + Math.max(0, Math.min(1, (x + 114) / 139)) * 8.0
+        : 13.4 + Math.max(0, Math.min(1, (x - 25) / 100)) * 2.4;
+    h = h * (1 - pitBlend) + (pitTrackY - 0.42) * pitBlend;
   }
 
   if (lakeRadial < 1.38) {
@@ -709,8 +824,9 @@ export function terrainHeightAt(
     h = h * (1 - basinFactor) + basinTargetY * basinFactor;
   }
 
-  if (dist < TRACK_HALF_WIDTH + 3.0) {
-    h = Math.min(h, trackY - 0.16);
+  // Strict bed clearance under asphalt, kerbs & immediate shoulders
+  if (dist < TRACK_HALF_WIDTH + 4.8) {
+    h = Math.min(h, trackY - 0.38);
   }
 
   return h;
@@ -718,10 +834,10 @@ export function terrainHeightAt(
 
 export function createTerrainGeometry(trackStyle: RaceTrackStyle = 'interlagos'): THREE.BufferGeometry {
   const isDaytona = trackStyle === 'daytona';
-  const width = isDaytona ? 900 : 760;
-  const depth = isDaytona ? 640 : 680;
-  const segX = isDaytona ? 156 : 144;
-  const segZ = isDaytona ? 120 : 128;
+  const width = isDaytona ? 920 : 800;
+  const depth = isDaytona ? 660 : 700;
+  const segX = isDaytona ? 160 : 152;
+  const segZ = isDaytona ? 124 : 136;
 
   const geom = new THREE.PlaneGeometry(width, depth, segX, segZ);
   geom.rotateX(-Math.PI / 2);
@@ -742,19 +858,19 @@ export function createTerrainGeometry(trackStyle: RaceTrackStyle = 'interlagos')
       const ldz = (z - DAYTONA_LAKE_CENTER.z) / DAYTONA_LAKE_CENTER.radiusZ;
       const lakeRadial = Math.sqrt(ldx * ldx + ldz * ldz);
 
-      if (lakeRadial < 1.12) {
-        const shoreMix = smoothstep(0.76, 1.12, lakeRadial);
+      if (lakeRadial < 1.15) {
+        const shoreMix = smoothstep(0.78, 1.15, lakeRadial);
         c.setRGB(
-          0.42 * (1 - shoreMix) + 0.22 * shoreMix,
-          0.38 * (1 - shoreMix) + 0.48 * shoreMix,
-          0.26 * (1 - shoreMix) + 0.18 * shoreMix
+          0.54 * (1 - shoreMix) + 0.24 * shoreMix,
+          0.48 * (1 - shoreMix) + 0.50 * shoreMix,
+          0.34 * (1 - shoreMix) + 0.19 * shoreMix
         );
-      } else if (dist < DAYTONA_HALF_WIDTH + 6) {
-        c.setRGB(0.24, 0.46, 0.18);
+      } else if (dist < DAYTONA_HALF_WIDTH + 6.5) {
+        c.setRGB(0.24, 0.47, 0.18);
       } else {
         const stripe = ((Math.floor((x + 400) / 14) % 2) === 0) ? 0.025 : -0.02;
         const n = Math.sin(x * 0.04) * Math.cos(z * 0.04) * 0.025;
-        c.setRGB(0.22 + stripe + n, 0.50 + stripe + n, 0.18 + n * 0.5);
+        c.setRGB(0.22 + stripe + n, 0.51 + stripe + n, 0.18 + n * 0.5);
       }
     } else {
       const { dist } = getNearestTrackInfo(x, z, 'interlagos');
@@ -762,19 +878,19 @@ export function createTerrainGeometry(trackStyle: RaceTrackStyle = 'interlagos')
       const ldz = (z - LAKE_CENTER.z) / LAKE_CENTER.radiusZ;
       const lakeRadial = Math.sqrt(ldx * ldx + ldz * ldz);
 
-      if (lakeRadial < 1.12) {
-        const shoreMix = smoothstep(0.75, 1.12, lakeRadial);
+      if (lakeRadial < 1.15) {
+        const shoreMix = smoothstep(0.76, 1.15, lakeRadial);
         c.setRGB(
-          0.34 * (1 - shoreMix) + 0.24 * shoreMix,
-          0.31 * (1 - shoreMix) + 0.42 * shoreMix,
-          0.22 * (1 - shoreMix) + 0.17 * shoreMix
+          0.42 * (1 - shoreMix) + 0.24 * shoreMix,
+          0.38 * (1 - shoreMix) + 0.44 * shoreMix,
+          0.26 * (1 - shoreMix) + 0.17 * shoreMix
         );
       } else if (dist < TRACK_HALF_WIDTH + 4.5) {
-        c.setRGB(0.24, 0.42, 0.18);
+        c.setRGB(0.23, 0.43, 0.17);
       } else {
         const n = Math.sin(x * 0.045) * Math.cos(z * 0.045) * 0.04;
         const elevTint = Math.min(0.08, Math.max(-0.04, y * 0.003));
-        c.setRGB(0.22 + elevTint + n, 0.48 + elevTint * 0.5 + n, 0.18 + n * 0.5);
+        c.setRGB(0.22 + elevTint + n, 0.49 + elevTint * 0.5 + n, 0.18 + n * 0.5);
       }
     }
 
@@ -791,7 +907,7 @@ export function createTerrainGeometry(trackStyle: RaceTrackStyle = 'interlagos')
 
 /**
  * Builds a 3D banked ribbon BufferGeometry along the circuit centerline between [leftOffset, rightOffset]
- * with correct counter-clockwise (+Y upward) triangle winding.
+ * with correct counter-clockwise (+Y upward) triangle winding and optional non-local track clearance.
  */
 export function createCircuitRibbonGeometry(
   leftOffset: number,
@@ -801,7 +917,8 @@ export function createCircuitRibbonGeometry(
   startFraction = 0,
   endFraction = 1,
   trackStyle: RaceTrackStyle = 'interlagos',
-  flatYOverride?: number
+  flatYOverride?: number,
+  enforceClearance = false
 ): THREE.BufferGeometry {
   const cfg = getCircuitConfig(trackStyle);
   const samples = cfg.samples;
@@ -814,6 +931,7 @@ export function createCircuitRibbonGeometry(
 
   const positions = new Float32Array(count * 2 * 3);
   const uvs = new Float32Array(count * 2 * 2);
+  const validAtStep = new Uint8Array(count);
   const indices: number[] = [];
 
   for (let k = 0; k < count; k++) {
@@ -851,6 +969,16 @@ export function createCircuitRibbonGeometry(
       ry = s.y + rightOffset * sinB + yOffset;
     }
 
+    if (enforceClearance) {
+      const midX = (lx + rx) * 0.5;
+      const midZ = (lz + rz) * 0.5;
+      const minOther = getNearestNonLocalTrackDist(midX, midZ, sampleIdx, 30, trackStyle);
+      const halfSpan = Math.abs(rightOffset - leftOffset) * 0.5;
+      validAtStep[k] = minOther >= cfg.trackHalfWidth + halfSpan + 1.2 ? 1 : 0;
+    } else {
+      validAtStep[k] = 1;
+    }
+
     const baseVert = k * 2;
     positions[baseVert * 3] = lx;
     positions[baseVert * 3 + 1] = ly;
@@ -866,13 +994,96 @@ export function createCircuitRibbonGeometry(
     uvs[(baseVert + 1) * 2] = 1;
     uvs[(baseVert + 1) * 2 + 1] = vCoord;
 
-    if (k < count - 1) {
+    if (k < count - 1 && validAtStep[k] && (k === 0 || validAtStep[k - 1] || !enforceClearance)) {
       const a = baseVert;
       const b = baseVert + 1;
       const c = baseVert + 2;
       const d = baseVert + 3;
       indices.push(a, b, c);
       indices.push(b, d, c);
+    }
+  }
+
+  // Filter triangles where next step is invalid
+  if (enforceClearance) {
+    const cleanIndices: number[] = [];
+    for (let k = 0; k < count - 1; k++) {
+      if (validAtStep[k] && validAtStep[k + 1]) {
+        const a = k * 2;
+        const b = a + 1;
+        const c = a + 2;
+        const d = a + 3;
+        cleanIndices.push(a, b, c, b, d, c);
+      }
+    }
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geom.setIndex(cleanIndices);
+    geom.computeVertexNormals();
+    geom.computeBoundingSphere();
+    return geom;
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geom.setIndex(indices);
+  geom.computeVertexNormals();
+  geom.computeBoundingSphere();
+  return geom;
+}
+
+/**
+ * Builds a smooth spline-aligned 3D grass embankment outside Daytona's banked SAFER wall,
+ * sloping cleanly from behind the outer barrier down to the coastal terrain level without
+ * ever encroaching on the track, apron, or infield.
+ */
+export function createDaytonaEmbankmentGeometry(): THREE.BufferGeometry {
+  const cfg = getCircuitConfig('daytona');
+  const samples = cfg.samples;
+  const ds = cfg.ds;
+  const ringOffsets = [0, 5.5, 12.5, 21.0];
+  const ringHeightFrac = [1.0, 0.68, 0.26, 0.0];
+  const rings = ringOffsets.length;
+  const count = TRACK_SAMPLES + 1;
+
+  const positions = new Float32Array(count * rings * 3);
+  const uvs = new Float32Array(count * rings * 2);
+  const indices: number[] = [];
+
+  for (let k = 0; k < count; k++) {
+    const sampleIdx = k % TRACK_SAMPLES;
+    const s = samples[sampleIdx];
+    const cosB = Math.cos(s.bankAngle);
+    const sinB = Math.sin(s.bankAngle);
+    const wallBackLat = (DAYTONA_HALF_WIDTH + 0.95) * cosB;
+    const topY = s.y + (DAYTONA_HALF_WIDTH + 0.72) * sinB + 0.28;
+    const vCoord = (k * ds) / 16;
+
+    for (let r = 0; r < rings; r++) {
+      const lat = wallBackLat + ringOffsets[r];
+      const wx = s.x + s.nx * lat;
+      const wz = s.z + s.nz * lat;
+      const wy = r === rings - 1 ? -0.10 : topY * ringHeightFrac[r] - 0.04;
+
+      const idx = k * rings + r;
+      positions[idx * 3] = wx;
+      positions[idx * 3 + 1] = wy;
+      positions[idx * 3 + 2] = wz;
+
+      uvs[idx * 2] = ringOffsets[r] / 14;
+      uvs[idx * 2 + 1] = vCoord;
+    }
+
+    if (k < count - 1) {
+      for (let r = 0; r < rings - 1; r++) {
+        const a = k * rings + r;
+        const b = a + 1;
+        const c = (k + 1) * rings + r;
+        const d = c + 1;
+        indices.push(a, b, c, b, d, c);
+      }
     }
   }
 
@@ -885,37 +1096,110 @@ export function createCircuitRibbonGeometry(
   return geom;
 }
 
-export function createPitLaneRibbonGeometry(halfWidth = 3.6, yOffset = 0.015): THREE.BufferGeometry {
-  const pitPoints = [
-    new THREE.Vector3(-70, 7.5, 135),
-    new THREE.Vector3(-48, 8.8, 129),
-    new THREE.Vector3(-15, 11.1, 129),
-    new THREE.Vector3(20, 13.1, 129),
-    new THREE.Vector3(55, 14.6, 129),
-    new THREE.Vector3(85, 15.5, 129),
-    new THREE.Vector3(108, 15.8, 129),
-    new THREE.Vector3(124, 15.8, 132),
-  ];
+/**
+ * Builds a continuous vertical ribbon (e.g. Daytona perimeter catch-fence mesh)
+ * sitting cleanly atop the banked outer SAFER barrier.
+ */
+export function createVerticalWallRibbonGeometry(
+  offset: number,
+  yBottomOffset: number,
+  height: number,
+  uvRepeatLength = 12,
+  trackStyle: RaceTrackStyle = 'daytona'
+): THREE.BufferGeometry {
+  const cfg = getCircuitConfig(trackStyle);
+  const samples = cfg.samples;
+  const ds = cfg.ds;
+  const count = TRACK_SAMPLES + 1;
 
-  return buildSplineRibbon(pitPoints, halfWidth, yOffset, 80, 14);
+  const positions = new Float32Array(count * 2 * 3);
+  const uvs = new Float32Array(count * 2 * 2);
+  const indices: number[] = [];
+
+  for (let k = 0; k < count; k++) {
+    const sampleIdx = k % TRACK_SAMPLES;
+    const s = samples[sampleIdx];
+    const dist = k * ds;
+    const uCoord = dist / uvRepeatLength;
+
+    const cosB = Math.cos(s.bankAngle);
+    const sinB = Math.sin(s.bankAngle);
+
+    const wx = s.x + s.nx * (offset * cosB);
+    const wz = s.z + s.nz * (offset * cosB);
+    const wy = s.y + offset * sinB + yBottomOffset;
+
+    const baseVert = k * 2;
+    positions[baseVert * 3] = wx;
+    positions[baseVert * 3 + 1] = wy;
+    positions[baseVert * 3 + 2] = wz;
+
+    positions[(baseVert + 1) * 3] = wx;
+    positions[(baseVert + 1) * 3 + 1] = wy + height;
+    positions[(baseVert + 1) * 3 + 2] = wz;
+
+    uvs[baseVert * 2] = uCoord;
+    uvs[baseVert * 2 + 1] = 0;
+    uvs[(baseVert + 1) * 2] = uCoord;
+    uvs[(baseVert + 1) * 2 + 1] = 1;
+
+    if (k < count - 1) {
+      const a = baseVert;
+      const b = baseVert + 1;
+      const c = baseVert + 2;
+      const d = baseVert + 3;
+      indices.push(a, c, b);
+      indices.push(b, c, d);
+    }
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geom.setIndex(indices);
+  geom.computeVertexNormals();
+  geom.computeBoundingSphere();
+  return geom;
 }
 
 /**
- * Builds the flat Daytona Infield Pit Road ribbon entering off Turn 4, running inside the Tri-Oval apron,
- * and merging cleanly back after Turn 1.
+ * Interlagos FIA Pit Lane smoothly branching off Junção exit (x = -114, z = 152),
+ * running behind Muro dos Boxes (z = 135), and rejoining before S do Senna (x = 152, z = 146).
  */
-export function createDaytonaPitLaneGeometry(halfWidth = 4.2, yOffset = 0.018): THREE.BufferGeometry {
+export function createPitLaneRibbonGeometry(halfWidth = 3.2, yOffset = 0.015): THREE.BufferGeometry {
   const pitPoints = [
-    new THREE.Vector3(-155, 0, 96),
-    new THREE.Vector3(-124, 0, 76),
-    new THREE.Vector3(-72, 0, 66),
-    new THREE.Vector3(0, 0, 66),
-    new THREE.Vector3(72, 0, 66),
-    new THREE.Vector3(124, 0, 76),
-    new THREE.Vector3(155, 0, 96),
+    new THREE.Vector3(-114, 5.4, 151),
+    new THREE.Vector3(-88, 6.9, 144),
+    new THREE.Vector3(-56, 8.8, 136),
+    new THREE.Vector3(-20, 10.9, 135),
+    new THREE.Vector3(25, 13.4, 135),
+    new THREE.Vector3(68, 15.2, 135),
+    new THREE.Vector3(106, 15.8, 136),
+    new THREE.Vector3(132, 15.65, 141),
+    new THREE.Vector3(154, 15.25, 146),
   ];
 
-  return buildSplineRibbon(pitPoints, halfWidth, yOffset, 90, 14);
+  return buildSplineRibbon(pitPoints, halfWidth, yOffset, 100, 14);
+}
+
+/**
+ * Authentic Daytona Infield Pit Road curving smoothly off Turn 4's inner apron,
+ * running inside the Tri-Oval infield grass median, and merging back onto Turn 1's inner apron.
+ */
+export function createDaytonaPitLaneGeometry(halfWidth = 3.8, yOffset = 0.018): THREE.BufferGeometry {
+  const pitPoints = [
+    new THREE.Vector3(-188, 0, 91),
+    new THREE.Vector3(-148, 0, 97),
+    new THREE.Vector3(-92, 0, 108),
+    new THREE.Vector3(-36, 0, 113),
+    new THREE.Vector3(0, 0, 114),
+    new THREE.Vector3(36, 0, 113),
+    new THREE.Vector3(92, 0, 108),
+    new THREE.Vector3(148, 0, 97),
+    new THREE.Vector3(188, 0, 91),
+  ];
+
+  return buildSplineRibbon(pitPoints, halfWidth, yOffset, 110, 14);
 }
 
 function buildSplineRibbon(
@@ -976,7 +1260,7 @@ function buildSplineRibbon(
 }
 
 export function createCircuitBarrierGeometry(
-  offset: number,
+  offset: number | ((sampleIdx: number) => number),
   height = 1.25,
   thickness = 0.65,
   yBaseOffset = -0.15,
@@ -994,9 +1278,6 @@ export function createCircuitBarrierGeometry(
   const count = Math.max(2, endIdx - startIdx + 1);
 
   const halfT = thickness / 2;
-  const innerOff = offset - halfT;
-  const outerOff = offset + halfT;
-
   const positions = new Float32Array(count * 4 * 3);
   const validAtStep = new Uint8Array(count);
   const indices: number[] = [];
@@ -1004,12 +1285,15 @@ export function createCircuitBarrierGeometry(
   for (let k = 0; k < count; k++) {
     const sampleIdx = (startIdx + k) % TRACK_SAMPLES;
     const s = samples[sampleIdx];
+    const resolvedOffset = typeof offset === 'function' ? offset(sampleIdx) : offset;
+    const innerOff = resolvedOffset - halfT;
+    const outerOff = resolvedOffset + halfT;
 
     const cosB = flatBaseY !== undefined ? 1 : Math.cos(s.bankAngle);
     const sinB = flatBaseY !== undefined ? 0 : Math.sin(s.bankAngle);
 
-    const cx = s.x + s.nx * (offset * cosB);
-    const cz = s.z + s.nz * (offset * cosB);
+    const cx = s.x + s.nx * (resolvedOffset * cosB);
+    const cz = s.z + s.nz * (resolvedOffset * cosB);
     const ix = s.x + s.nx * (innerOff * cosB);
     const iz = s.z + s.nz * (innerOff * cosB);
     const ox = s.x + s.nx * (outerOff * cosB);
@@ -1019,8 +1303,8 @@ export function createCircuitBarrierGeometry(
     const yOut = flatBaseY !== undefined ? flatBaseY + yBaseOffset : s.y + outerOff * sinB + yBaseOffset;
 
     if (trackStyle === 'interlagos') {
-      const nearest = getNearestTrackInfo(cx, cz, 'interlagos');
-      validAtStep[k] = nearest.dist >= TRACK_HALF_WIDTH + 2.8 ? 1 : 0;
+      const minNonLocal = getNearestNonLocalTrackDist(cx, cz, sampleIdx, 34, 'interlagos');
+      validAtStep[k] = minNonLocal >= TRACK_HALF_WIDTH + 3.2 ? 1 : 0;
     } else {
       validAtStep[k] = 1;
     }
@@ -1067,7 +1351,7 @@ export function getCelebrationArenaPose(trackStyle: RaceTrackStyle = 'interlagos
       ...base,
       x: base.x,
       y: 0.01,
-      z: 126,
+      z: 127,
       bankAngle: 0,
       pitchAngle: 0,
     };

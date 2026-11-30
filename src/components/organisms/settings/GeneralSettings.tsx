@@ -27,6 +27,12 @@ import { Input } from '../../atoms/Input';
 import { useAppStore } from '../../../store/useAppStore';
 import { getSpinTimeRanges } from '../../../utils/spinUtils';
 
+const formatMinutesSeconds = (totalSeconds: number) => {
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = Math.round(totalSeconds % 60);
+  return `${mins}m ${String(secs).padStart(2, '0')}s`;
+};
+
 const SectionCard = ({
   title,
   icon,
@@ -175,6 +181,7 @@ export const GeneralSettings = () => {
             </label>
             <span className="text-xs font-mono tabular-nums font-semibold text-[var(--studio-accent-fg)]">
               {spinTime} {t('settings.general.seconds')}
+              {spinTime >= 60 ? ` (${formatMinutesSeconds(spinTime)})` : ''}
             </span>
           </div>
           <input
@@ -226,6 +233,7 @@ export const GeneralSettings = () => {
                   </label>
                   <span className="text-xs font-mono tabular-nums font-semibold text-red-600 dark:text-red-400">
                     {eliminationSpinTime} {t('settings.general.seconds')}
+                    {eliminationSpinTime >= 60 ? ` (${formatMinutesSeconds(eliminationSpinTime)})` : ''}
                   </span>
                 </div>
                 <input
@@ -316,7 +324,9 @@ export const GeneralSettings = () => {
                   <button
                     key={option.id}
                     type="button"
-                    onClick={() => setRaceTrackStyle(option.id)}
+                    onClick={() => {
+                      setRaceTrackStyle(option.id);
+                    }}
                     className={`p-3.5 rounded-xl border text-left transition-colors flex flex-col gap-1.5 cursor-pointer ${
                       isSelected
                         ? 'border-[var(--studio-accent)] bg-[var(--studio-accent-soft)] ring-1 ring-[var(--studio-accent)]'

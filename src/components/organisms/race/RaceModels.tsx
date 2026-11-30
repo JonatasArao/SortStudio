@@ -24,10 +24,15 @@ import {
   getCircuitConfig,
   getCircuitPosition,
   getCelebrationArenaPose,
+  getNearestTrackInfo,
+  getNearestNonLocalTrackDist,
+  getInterlagosBarrierOffset,
   createCircuitRibbonGeometry,
+  createVerticalWallRibbonGeometry,
   createPitLaneRibbonGeometry,
   createDaytonaPitLaneGeometry,
   createCircuitBarrierGeometry,
+  createDaytonaEmbankmentGeometry,
   createTerrainGeometry,
   terrainHeightAt,
 } from './trackCircuit';
@@ -40,6 +45,7 @@ import {
 // Pre-allocated helpers at module scope for Zero-GC in 60fps useFrame loops
 const _fxDummy = new THREE.Object3D();
 const _fxColor = new THREE.Color();
+const WATER_NORMAL_SCALE = new THREE.Vector2(0.27, 0.27);
 
 /**
  * Generates procedural studio environment reflections without external HDR network fetches.
@@ -126,30 +132,41 @@ export const ProceduralEnvironment = ({
   );
 };
 
-function createAsphaltTexture(maxAnisotropy: number) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+function createAsphaltMaps(maxAnisotropy: number, isDaytona = false) {
+  const colorCanvas = document.createElement('canvas');
+  colorCanvas.width = 512;
+  colorCanvas.height = 512;
+  const ctx = colorCanvas.getContext('2d');
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = 512;
+  roughCanvas.height = 512;
+  const rCtx = roughCanvas.getContext('2d');
+
   if (ctx) {
-    // Rich dark F1 charcoal tarmac
-    ctx.fillStyle = '#252932';
+    ctx.fillStyle = isDaytona ? '#2b303a' : '#242831';
     ctx.fillRect(0, 0, 512, 512);
 
-    // Subtle lateral shoulder darkening & rubberized racing groove
-    const groove = ctx.createLinearGradient(0, 0, 512, 0);
-    groove.addColorStop(0.0, 'rgba(18, 20, 26, 0.25)');
-    groove.addColorStop(0.14, 'rgba(25, 28, 36, 0)');
-    groove.addColorStop(0.35, 'rgba(10, 12, 16, 0.42)');
-    groove.addColorStop(0.5, 'rgba(7, 9, 13, 0.56)');
-    groove.addColorStop(0.65, 'rgba(10, 12, 16, 0.42)');
-    groove.addColorStop(0.86, 'rgba(25, 28, 36, 0)');
-    groove.addColorStop(1.0, 'rgba(18, 20, 26, 0.25)');
-    ctx.fillStyle = groove;
+    const grooves = ctx.createLinearGradient(0, 0, 512, 0);
+    if (isDaytona) {
+      grooves.addColorStop(0.0, 'rgba(18, 21, 28, 0.20)');
+      grooves.addColorStop(0.24, 'rgba(9, 11, 15, 0.36)');
+      grooves.addColorStop(0.5, 'rgba(7, 9, 14, 0.46)');
+      grooves.addColorStop(0.76, 'rgba(9, 11, 15, 0.36)');
+      grooves.addColorStop(1.0, 'rgba(18, 21, 28, 0.28)');
+    } else {
+      grooves.addColorStop(0.0, 'rgba(18, 20, 26, 0.25)');
+      grooves.addColorStop(0.14, 'rgba(25, 28, 36, 0)');
+      grooves.addColorStop(0.35, 'rgba(10, 12, 16, 0.42)');
+      grooves.addColorStop(0.5, 'rgba(7, 9, 13, 0.56)');
+      grooves.addColorStop(0.65, 'rgba(10, 12, 16, 0.42)');
+      grooves.addColorStop(0.86, 'rgba(25, 28, 36, 0)');
+      grooves.addColorStop(1.0, 'rgba(18, 20, 26, 0.25)');
+    }
+    ctx.fillStyle = grooves;
     ctx.fillRect(0, 0, 512, 512);
 
-    // Multi-tone asphalt aggregate speckle
-    for (let i = 0; i < 9000; i++) {
+    for (let i = 0; i < 9500; i++) {
       const x = (i * 73) % 512;
       const y = (i * 197 + Math.floor(i / 512) * 31) % 512;
       const shade =
@@ -162,68 +179,61 @@ function createAsphaltTexture(maxAnisotropy: number) {
       ctx.fillRect(x, y, 2, 2);
     }
 
-    // Crisp FIA white track limit lines
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(10, 0, 11, 512);
-    ctx.fillRect(491, 0, 11, 512);
+    if (isDaytona) {
+      // Iconic NASCAR Double Yellow Inner Apron Boundary Lines (u near 0)
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(7, 0, 7, 512);
+      ctx.fillRect(19, 0, 7, 512);
+
+      // Subtle dashed lane dividers across 3-wide racing grooves
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.28)';
+      for (let y = 0; y < 512; y += 64) {
+        ctx.fillRect(184, y, 4, 22);
+        ctx.fillRect(334, y, 4, 22);
+      }
+
+      // Crisp White Outer SAFER Wall Boundary Line (u near 1)
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(492, 0, 11, 512);
+    } else {
+      // Crisp FIA white track limit lines
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(10, 0, 11, 512);
+      ctx.fillRect(491, 0, 11, 512);
+    }
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = maxAnisotropy;
-  return tex;
-}
+  if (rCtx) {
+    // Rougher shoulders (~225), smoother rubbered-in racing grooves (~140)
+    const rGrad = rCtx.createLinearGradient(0, 0, 512, 0);
+    rGrad.addColorStop(0.0, '#e2e2e2');
+    rGrad.addColorStop(0.25, '#a4a4a4');
+    rGrad.addColorStop(0.5, '#8c8c8c');
+    rGrad.addColorStop(0.75, '#a4a4a4');
+    rGrad.addColorStop(1.0, '#e2e2e2');
+    rCtx.fillStyle = rGrad;
+    rCtx.fillRect(0, 0, 512, 512);
 
-function createDaytonaAsphaltTexture(maxAnisotropy: number) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    // Weathered Daytona oval tarmac with 3 distinct NASCAR racing grooves
-    ctx.fillStyle = '#2b303a';
-    ctx.fillRect(0, 0, 512, 512);
-
-    const grooves = ctx.createLinearGradient(0, 0, 512, 0);
-    grooves.addColorStop(0.0, 'rgba(18, 21, 28, 0.18)');
-    grooves.addColorStop(0.24, 'rgba(10, 12, 16, 0.34)');
-    grooves.addColorStop(0.5, 'rgba(9, 11, 16, 0.44)');
-    grooves.addColorStop(0.76, 'rgba(10, 12, 16, 0.34)');
-    grooves.addColorStop(1.0, 'rgba(18, 21, 28, 0.28)');
-    ctx.fillStyle = grooves;
-    ctx.fillRect(0, 0, 512, 512);
-
-    for (let i = 0; i < 8500; i++) {
-      const x = (i * 73) % 512;
-      const y = (i * 197 + Math.floor(i / 512) * 31) % 512;
-      ctx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.055)' : 'rgba(0,0,0,0.11)';
-      ctx.fillRect(x, y, 2, 2);
+    for (let i = 0; i < 6000; i++) {
+      const x = (i * 89) % 512;
+      const y = (i * 163) % 512;
+      rCtx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.12)';
+      rCtx.fillRect(x, y, 2, 2);
     }
-
-    // Iconic NASCAR Double Yellow Inner Apron Boundary Lines (u near 0)
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(7, 0, 7, 512);
-    ctx.fillRect(19, 0, 7, 512);
-
-    // Subtle dashed lane divider down middle groove
-    ctx.fillStyle = 'rgba(248, 250, 252, 0.28)';
-    for (let y = 0; y < 512; y += 64) {
-      ctx.fillRect(254, y, 4, 24);
-    }
-
-    // Crisp White Outer SAFER Wall Boundary Line (u near 1)
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(492, 0, 11, 512);
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = maxAnisotropy;
-  return tex;
+  const map = new THREE.CanvasTexture(colorCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.ClampToEdgeWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = maxAnisotropy;
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.wrapS = THREE.ClampToEdgeWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.anisotropy = maxAnisotropy;
+
+  return { map, roughnessMap };
 }
 
 function createApronTexture(maxAnisotropy: number) {
@@ -240,6 +250,7 @@ function createApronTexture(maxAnisotropy: number) {
       ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.08)';
       ctx.fillRect(x, y, 2, 2);
     }
+    // Crisp infield grass border strip on apron edge
     ctx.fillStyle = '#e2e8f0';
     ctx.fillRect(8, 0, 5, 256);
   }
@@ -257,7 +268,7 @@ function createPitAsphaltTexture(maxAnisotropy: number) {
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#2d333f';
+    ctx.fillStyle = '#2c323e';
     ctx.fillRect(0, 0, 256, 256);
 
     for (let i = 0; i < 2400; i++) {
@@ -267,10 +278,9 @@ function createPitAsphaltTexture(maxAnisotropy: number) {
       ctx.fillRect(x, y, 2, 2);
     }
 
-    // Pit lane fast-lane divider & red pit-box edge
     ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(16, 0, 6, 256);
-    ctx.fillRect(234, 0, 6, 256);
+    ctx.fillRect(14, 0, 6, 256);
+    ctx.fillRect(236, 0, 6, 256);
     ctx.fillStyle = '#eab308';
     for (let y = 0; y < 256; y += 32) {
       ctx.fillRect(126, y, 4, 18);
@@ -298,17 +308,45 @@ function createKerbTexture(maxAnisotropy: number) {
     ctx.fillStyle = '#f8fafc';
     ctx.fillRect(0, 128, 64, 64);
 
-    // Subtle groove shadow & tyre rubber scuffing along inner edge
-    ctx.fillStyle = 'rgba(0,0,0,0.16)';
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
     ctx.fillRect(0, 0, 64, 4);
     ctx.fillRect(0, 64, 64, 4);
     ctx.fillRect(0, 128, 64, 4);
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
     ctx.fillRect(0, 0, 10, 192);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createGravelTexture(maxAnisotropy: number) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#b6ad9d';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 6500; i++) {
+      const x = (i * 67 + Math.floor(i / 256) * 19) % 256;
+      const y = (i * 151) % 256;
+      ctx.fillStyle =
+        i % 3 === 0 ? 'rgba(255,250,240,0.22)' : i % 2 === 0 ? 'rgba(85,75,62,0.24)' : 'rgba(130,120,104,0.18)';
+      ctx.fillRect(x, y, 2, 2);
+    }
+    // Subtle FIA raked gravel lines
+    ctx.fillStyle = 'rgba(68, 60, 48, 0.12)';
+    for (let x = 0; x < 256; x += 16) {
+      ctx.fillRect(x, 0, 3, 256);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.anisotropy = maxAnisotropy;
   return tex;
@@ -320,7 +358,6 @@ function createTurfTexture(maxAnisotropy: number) {
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    // Neutral luminance turf detail modulated by terrain vertex colors
     ctx.fillStyle = '#d4e6cf';
     ctx.fillRect(0, 0, 512, 512);
     ctx.fillStyle = '#c6dcb8';
@@ -338,7 +375,176 @@ function createTurfTexture(maxAnisotropy: number) {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(48, 48);
+  tex.repeat.set(52, 52);
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createWaterNormalMap(maxAnisotropy: number) {
+  const size = 256;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x / size) * Math.PI * 2;
+      const v = (y / size) * Math.PI * 2;
+      const dx = Math.cos(u * 4 + v * 2) * 0.35 + Math.cos(u * 7 - v * 5) * 0.2;
+      const dy = Math.sin(v * 5 + u * 3) * 0.35 + Math.sin(v * 8 + u * 4) * 0.2;
+      const idx = (y * size + x) * 4;
+      data[idx] = Math.round((dx * 0.5 + 0.5) * 255);
+      data[idx + 1] = Math.round((dy * 0.5 + 0.5) * 255);
+      data[idx + 2] = 240;
+      data[idx + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 6);
+  tex.anisotropy = maxAnisotropy;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createGrandstandSeatsTexture(
+  maxAnisotropy: number,
+  baseHex: string,
+  accentHex: string
+) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, 512, 256);
+
+    // Tiered seat rows
+    for (let row = 0; row < 24; row++) {
+      const y = row * (256 / 24);
+      ctx.fillStyle = row % 2 === 0 ? 'rgba(0,0,0,0.18)' : 'rgba(255,255,255,0.08)';
+      ctx.fillRect(0, y, 512, 3);
+    }
+
+    // Spectator crowd color speckles
+    const crowdPalette = ['#f8fafc', accentHex, '#ef4444', '#facc15', '#38bdf8', '#1e293b'];
+    for (let i = 0; i < 1900; i++) {
+      const x = (i * 97) % 512;
+      const y = ((i * 53) % 24) * (256 / 24) + 3;
+      ctx.fillStyle = crowdPalette[i % crowdPalette.length];
+      ctx.fillRect(x, y, 4, 5);
+    }
+
+    // Concrete vertical access aisles
+    ctx.fillStyle = 'rgba(203, 213, 225, 0.88)';
+    for (let x = 48; x < 512; x += 96) {
+      ctx.fillRect(x, 0, 7, 256);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createCatchFenceTexture(maxAnisotropy: number) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 256, 256);
+    // Fine diagonal chain-link steel mesh
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.72)';
+    ctx.lineWidth = 2;
+    for (let i = -256; i < 512; i += 16) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + 256, 256);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(i, 256);
+      ctx.lineTo(i + 256, 0);
+      ctx.stroke();
+    }
+    // Heavy horizontal NASCAR/FIA tension cables
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.92)';
+    [32, 92, 154, 218].forEach((y) => {
+      ctx.fillRect(0, y, 256, 5);
+    });
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createDaytonaTurfEmblemTexture(maxAnisotropy: number) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#15803d';
+    ctx.fillRect(0, 0, 1024, 256);
+
+    // Mowed infield grass stripes
+    ctx.fillStyle = '#166534';
+    for (let x = 0; x < 1024; x += 64) {
+      ctx.fillRect(x, 0, 32, 256);
+    }
+
+    // Signature Daytona yellow/red/blue speedway accent ribbons
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(44, 20, 936, 22);
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(44, 214, 936, 22);
+    ctx.fillStyle = '#0369a1';
+    ctx.fillRect(44, 194, 936, 16);
+
+    // Bold painted white "DAYTONA" stadium turf typography
+    ctx.save();
+    ctx.translate(512, 134);
+    ctx.transform(1, 0, -0.18, 1, 0, 0);
+    ctx.font = '900 124px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = '#0f172a';
+    ctx.strokeText('DAYTONA', 0, 0);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText('DAYTONA', 0, 0);
+    ctx.restore();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createBrakeMarkerTexture(label: string, maxAnisotropy: number) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, 128, 96);
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(0, 0, 128, 14);
+    ctx.fillRect(0, 82, 128, 14);
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '900 46px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 64, 50);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = maxAnisotropy;
   return tex;
 }
@@ -398,45 +604,57 @@ const StartLightGantry = ({
   const trackW = cfg.trackWidth;
   const startPose = useMemo(() => getCircuitPosition(0, 0, trackStyle), [trackStyle]);
 
+  // Daytona uses strictly vertical towers anchored outside the 18° banked track & SAFER wall;
+  // Interlagos sits upright along the flat-banked Subida dos Boxes climb.
+  const baseY = isDaytona ? 0 : startPose.y;
+  const innerTowerZ = isDaytona ? -(halfW + 2.6) : -(halfW + 2.0);
+  const outerTowerZ = isDaytona ? halfW + 2.1 : halfW + 2.0;
+  const spanY = isDaytona ? 11.2 : 9.0;
+  const podY = isDaytona ? 9.5 : 7.4;
+  const towerHeight = isDaytona ? 11.8 : 11.6;
+  const towerCenterY = isDaytona ? 5.6 : 4.2;
+  const spanWidth = outerTowerZ - innerTowerZ + 1.8;
+  const spanCenterZ = (outerTowerZ + innerTowerZ) * 0.5;
+
   return (
-    <group position={[startPose.x, startPose.y, startPose.z]} rotation={[0, startPose.angle, 0]}>
-      <group rotation={[-startPose.bankAngle, 0, startPose.pitchAngle]}>
-        {/* Two Steel Truss Towers anchored below road edge */}
-        <mesh position={[0, 4.3, halfW + 1.6]} castShadow receiveShadow>
-          <boxGeometry args={[1.0, 10.2, 1.0]} />
+    <group position={[startPose.x, baseY, startPose.z]} rotation={[0, startPose.angle, 0]}>
+      <group rotation={[0, 0, isDaytona ? 0 : startPose.pitchAngle]}>
+        {/* Concrete Footings & Steel Truss Towers strictly clear of racing surface */}
+        <mesh position={[0, towerCenterY, outerTowerZ]} castShadow receiveShadow>
+          <boxGeometry args={[1.05, towerHeight, 1.05]} />
           <meshStandardMaterial color={isDaytona ? '#0f172a' : '#1e293b'} metalness={0.85} roughness={0.25} />
         </mesh>
-        <mesh position={[0, 4.3, -halfW - 1.6]} castShadow receiveShadow>
-          <boxGeometry args={[1.0, 10.2, 1.0]} />
+        <mesh position={[0, towerCenterY, innerTowerZ]} castShadow receiveShadow>
+          <boxGeometry args={[1.05, towerHeight, 1.05]} />
           <meshStandardMaterial color={isDaytona ? '#0f172a' : '#1e293b'} metalness={0.85} roughness={0.25} />
         </mesh>
 
         {/* Overhead Bridge Span */}
-        <mesh position={[0, 9.0, 0]} castShadow receiveShadow>
-          <boxGeometry args={[1.45, 0.95, trackW + 4.6]} />
+        <mesh position={[0, spanY, spanCenterZ]} castShadow receiveShadow>
+          <boxGeometry args={[1.45, 0.95, spanWidth]} />
           <meshStandardMaterial color="#0f172a" metalness={0.88} roughness={0.18} />
         </mesh>
 
         {/* Timing Fascia (Daytona 500 Royal Blue & Gold OR Interlagos Green & Yellow) */}
-        <mesh position={[-0.64, 9.0, 0]}>
-          <boxGeometry args={[0.26, 0.78, trackW + 2.2]} />
+        <mesh position={[-0.64, spanY, spanCenterZ]}>
+          <boxGeometry args={[0.26, 0.78, trackW + 2.0]} />
           <meshStandardMaterial color={isDaytona ? '#0369a1' : '#15803d'} metalness={0.25} roughness={0.45} />
         </mesh>
-        <mesh position={[-0.68, 8.64, 0]}>
-          <boxGeometry args={[0.22, 0.16, trackW + 2.2]} />
+        <mesh position={[-0.68, spanY - 0.36, spanCenterZ]}>
+          <boxGeometry args={[0.22, 0.16, trackW + 2.0]} />
           <meshStandardMaterial color={isDaytona ? '#f59e0b' : '#facc15'} metalness={0.2} roughness={0.4} />
         </mesh>
-        <mesh position={[0.64, 9.0, 0]}>
-          <boxGeometry args={[0.26, 0.78, trackW + 2.2]} />
+        <mesh position={[0.64, spanY, spanCenterZ]}>
+          <boxGeometry args={[0.26, 0.78, trackW + 2.0]} />
           <meshStandardMaterial color={isDaytona ? '#0369a1' : '#15803d'} metalness={0.25} roughness={0.45} />
         </mesh>
-        <mesh position={[0.68, 8.64, 0]}>
-          <boxGeometry args={[0.22, 0.16, trackW + 2.2]} />
+        <mesh position={[0.68, spanY - 0.36, spanCenterZ]}>
+          <boxGeometry args={[0.22, 0.16, trackW + 2.0]} />
           <meshStandardMaterial color={isDaytona ? '#f59e0b' : '#facc15'} metalness={0.2} roughness={0.4} />
         </mesh>
 
-        {/* Light Pod Housing */}
-        <mesh position={[0, 7.4, 0]} castShadow>
+        {/* Light Pod Housing centered over the racing lanes */}
+        <mesh position={[0, podY, 0]} castShadow>
           <boxGeometry args={[1.35, 1.45, 11.2]} />
           <meshStandardMaterial color="#020617" metalness={0.9} roughness={0.15} />
         </mesh>
@@ -447,7 +665,7 @@ const StartLightGantry = ({
           const isGreenLit = isLightsOut;
 
           return (
-            <group key={idx} position={[-0.7, 7.4, zOffset]}>
+            <group key={idx} position={[-0.7, podY, zOffset]}>
               <mesh position={[0.04, 0, 0]}>
                 <boxGeometry args={[0.08, 1.25, 1.45]} />
                 <meshStandardMaterial color="#000000" roughness={0.9} />
@@ -456,7 +674,7 @@ const StartLightGantry = ({
               {/* Top Dual Red Lights */}
               {[-0.32, 0.32].map((lz, j) => (
                 <mesh key={`r-${j}`} position={[-0.03, 0.3, lz]}>
-                  <sphereGeometry args={[0.19, 16, 16]} />
+                  <sphereGeometry args={[0.19, 14, 14]} />
                   <meshStandardMaterial
                     color={isRedLit ? '#ff1e1e' : '#220606'}
                     emissive={isRedLit ? '#ff1e1e' : '#000000'}
@@ -469,7 +687,7 @@ const StartLightGantry = ({
               {/* Bottom Dual Green Lights */}
               {[-0.32, 0.32].map((lz, j) => (
                 <mesh key={`g-${j}`} position={[-0.03, -0.3, lz]}>
-                  <sphereGeometry args={[0.19, 16, 16]} />
+                  <sphereGeometry args={[0.19, 14, 14]} />
                   <meshStandardMaterial
                     color={isGreenLit ? '#10b981' : '#022017'}
                     emissive={isGreenLit ? '#10b981' : '#000000'}
@@ -1897,42 +2115,68 @@ const InterlagosCircuitScenery = ({
   const maxAniso = useMemo(() => gl.capabilities.getMaxAnisotropy(), [gl]);
 
   const textures = useMemo(() => {
+    const asphaltMaps = createAsphaltMaps(maxAniso, false);
     return {
-      asphalt: createAsphaltTexture(maxAniso),
+      asphalt: asphaltMaps.map,
+      asphaltRoughness: asphaltMaps.roughnessMap,
       pitAsphalt: createPitAsphaltTexture(maxAniso),
       kerb: createKerbTexture(maxAniso),
+      gravel: createGravelTexture(maxAniso),
       turf: createTurfTexture(maxAniso),
+      waterNormal: createWaterNormalMap(maxAniso),
       checkered: createCheckeredTexture(maxAniso),
+      seatsMain: createGrandstandSeatsTexture(maxAniso, '#15803d', '#facc15'),
+      seatsBlue: createGrandstandSeatsTexture(maxAniso, '#0284c7', '#facc15'),
+      catchFence: createCatchFenceTexture(maxAniso),
+      brake150: createBrakeMarkerTexture('150', maxAniso),
+      brake100: createBrakeMarkerTexture('100', maxAniso),
+      brake50: createBrakeMarkerTexture('50', maxAniso),
     };
   }, [maxAniso]);
 
   const geometries = useMemo(() => {
-    const terrain = createTerrainGeometry();
+    const terrain = createTerrainGeometry('interlagos');
     const asphalt = createCircuitRibbonGeometry(-TRACK_HALF_WIDTH, TRACK_HALF_WIDTH, 0, 20);
-    const pitLane = createPitLaneRibbonGeometry(3.6, 0.015);
+    const pitLane = createPitLaneRibbonGeometry(3.2, 0.015);
 
-    const outerKerb = createCircuitRibbonGeometry(TRACK_HALF_WIDTH, TRACK_HALF_WIDTH + 1.35, 0.014, 7.5);
-    const innerKerb = createCircuitRibbonGeometry(-TRACK_HALF_WIDTH - 1.35, -TRACK_HALF_WIDTH, 0.014, 7.5);
+    const outerKerb = createCircuitRibbonGeometry(TRACK_HALF_WIDTH, TRACK_HALF_WIDTH + 1.2, 0.014, 7.5);
+    const innerKerb = createCircuitRibbonGeometry(-TRACK_HALF_WIDTH - 1.2, -TRACK_HALF_WIDTH, 0.014, 7.5);
 
     // DRS Zone strips along inside edges of Reta dos Boxes (Zone 1) & Reta Oposta (Zone 2)
     const drsStrip1a = createCircuitRibbonGeometry(-TRACK_HALF_WIDTH + 0.45, -TRACK_HALF_WIDTH + 1.05, 0.02, 12, DRS_ZONE_1_START, 1.0);
     const drsStrip1b = createCircuitRibbonGeometry(-TRACK_HALF_WIDTH + 0.45, -TRACK_HALF_WIDTH + 1.05, 0.02, 12, 0.0, DRS_ZONE_1_END);
     const drsStrip2 = createCircuitRibbonGeometry(-TRACK_HALF_WIDTH + 0.45, -TRACK_HALF_WIDTH + 1.05, 0.02, 12, DRS_ZONE_2_START, DRS_ZONE_2_END);
 
-    // Painted green/blue Interlagos asphalt runoff aprons on iconic corners
-    const runoffSenna = createCircuitRibbonGeometry(TRACK_HALF_WIDTH + 1.35, TRACK_HALF_WIDTH + 7.5, -0.025, 16, 0.055, 0.145);
-    const runoffSol = createCircuitRibbonGeometry(TRACK_HALF_WIDTH + 1.35, TRACK_HALF_WIDTH + 6.5, -0.025, 16, 0.165, 0.235);
-    const runoffLago = createCircuitRibbonGeometry(TRACK_HALF_WIDTH + 1.35, TRACK_HALF_WIDTH + 7.5, -0.025, 16, 0.39, 0.48);
-    const runoffJuncao = createCircuitRibbonGeometry(TRACK_HALF_WIDTH + 1.35, TRACK_HALF_WIDTH + 6.8, -0.025, 16, 0.825, 0.905);
+    // Painted green/blue Interlagos asphalt runoff aprons strictly inside barriers & clearance-checked
+    const runoffSenna = createCircuitRibbonGeometry(TRACK_HALF_WIDTH + 1.2, TRACK_HALF_WIDTH + 6.2, -0.02, 16, 0.052, 0.142, 'interlagos', undefined, true);
+    const runoffSol = createCircuitRibbonGeometry(TRACK_HALF_WIDTH + 1.2, TRACK_HALF_WIDTH + 5.8, -0.02, 16, 0.168, 0.232, 'interlagos', undefined, true);
+    const runoffLago = createCircuitRibbonGeometry(TRACK_HALF_WIDTH + 1.2, TRACK_HALF_WIDTH + 6.2, -0.02, 16, 0.388, 0.478, 'interlagos', undefined, true);
+    const runoffJuncao = createCircuitRibbonGeometry(TRACK_HALF_WIDTH + 1.2, TRACK_HALF_WIDTH + 5.8, -0.02, 16, 0.822, 0.898, 'interlagos', undefined, true);
 
-    // Gravel runoff beds behind major braking traps (T1 Senna, T4 Descida do Lago, T11 Bico de Pato)
-    const gravelSenna = createCircuitRibbonGeometry(TRACK_HALF_WIDTH + 7.5, TRACK_HALF_WIDTH + 13.5, -0.045, 14, 0.065, 0.135);
-    const gravelLago = createCircuitRibbonGeometry(TRACK_HALF_WIDTH + 7.5, TRACK_HALF_WIDTH + 13.5, -0.045, 14, 0.40, 0.475);
-    const gravelBico = createCircuitRibbonGeometry(-TRACK_HALF_WIDTH - 6.5, -TRACK_HALF_WIDTH - 1.35, -0.045, 14, 0.725, 0.785);
+    // Gravel runoff beds strictly contained inside the widened outer/inner barrier envelope
+    const gravelSenna = createCircuitRibbonGeometry(TRACK_HALF_WIDTH + 6.2, TRACK_HALF_WIDTH + 11.0, -0.04, 14, 0.062, 0.132, 'interlagos', undefined, true);
+    const gravelLago = createCircuitRibbonGeometry(TRACK_HALF_WIDTH + 6.2, TRACK_HALF_WIDTH + 11.0, -0.04, 14, 0.398, 0.472, 'interlagos', undefined, true);
+    const gravelBico = createCircuitRibbonGeometry(-TRACK_HALF_WIDTH - 6.6, -TRACK_HALF_WIDTH - 1.2, -0.04, 14, 0.722, 0.785, 'interlagos', undefined, true);
 
-    // Continuous 3D safety barriers (skipping Pit Entry & Pit Exit on inner side)
-    const outerBarrier = createCircuitBarrierGeometry(TRACK_HALF_WIDTH + 11.2, 1.3, 0.7, -0.2);
-    const innerBarrier = createCircuitBarrierGeometry(-TRACK_HALF_WIDTH - 3.8, 1.05, 0.6, -0.2, 0.135, 0.905);
+    // Dynamic continuous 3D safety barriers that widen smoothly around gravel beds & skip Pit Entry/Exit
+    const outerBarrier = createCircuitBarrierGeometry(
+      (idx) => getInterlagosBarrierOffset(idx, 'outer'),
+      1.25,
+      0.68,
+      -0.2,
+      0,
+      1,
+      'interlagos'
+    );
+    const innerBarrier = createCircuitBarrierGeometry(
+      (idx) => getInterlagosBarrierOffset(idx, 'inner'),
+      1.05,
+      0.58,
+      -0.2,
+      0.138,
+      0.895,
+      'interlagos'
+    );
 
     return {
       terrain,
@@ -1964,33 +2208,95 @@ const InterlagosCircuitScenery = ({
 
   const startPose = useMemo(() => getCircuitPosition(0, 0), []);
 
-  // Key Interlagos landmark poses derived directly from the 3D spline
+  // Key Interlagos landmark poses derived directly from the 3D spline with strict track clearance
   const landmarks = useMemo(() => {
     const totalS = CIRCUIT_SAMPLES[TRACK_SAMPLES - 1].s;
-    const drs1 = getCircuitPosition((DRS_ZONE_1_START + 0.015) * totalS, -TRACK_HALF_WIDTH - 2.2);
-    const drs2 = getCircuitPosition((DRS_ZONE_2_START + 0.015) * totalS, -TRACK_HALF_WIDTH - 2.2);
+    const drs1 = getCircuitPosition((DRS_ZONE_1_START + 0.015) * totalS, -TRACK_HALF_WIDTH - 1.8);
+    const drs2 = getCircuitPosition((DRS_ZONE_2_START + 0.015) * totalS, -TRACK_HALF_WIDTH - 1.8);
 
-    // Reta Oposta Grandstand (Setor G) parallel to back straight
-    const retaOpostaMid = getCircuitPosition(0.325 * totalS, TRACK_HALF_WIDTH + 19);
-    // Pedestrian/Sponsor Bridge spanning Reta Oposta ahead of Setor G
+    // Reta Oposta Grandstand (Setor G) parallel to back straight, well behind 12.6m barrier
+    const retaOpostaMid = getCircuitPosition(0.325 * totalS, TRACK_HALF_WIDTH + 24);
+    // Pedestrian/Sponsor Bridge spanning Reta Oposta with towers strictly outside barriers
     const bridgeOposta = getCircuitPosition(0.265 * totalS, 0);
-    // S do Senna Grandstand overlooking T1-T2
-    const sennaStand = getCircuitPosition(0.095 * totalS, TRACK_HALF_WIDTH + 22);
+    // S do Senna Grandstand outside T1 braking approach (strictly clear of Setor A & T1-T2)
+    const sennaStand = getCircuitPosition(0.056 * totalS, TRACK_HALF_WIDTH + 28);
 
-    // Braking distance boards (150m, 100m, 50m) before S do Senna and Descida do Lago
+    // Braking distance boards (150m, 100m, 50m) cleanly on outer kerb shoulder
     const brakeBoards = [
-      getCircuitPosition(0.042 * totalS, TRACK_HALF_WIDTH + 2.0),
-      getCircuitPosition(0.056 * totalS, TRACK_HALF_WIDTH + 2.0),
-      getCircuitPosition(0.070 * totalS, TRACK_HALF_WIDTH + 2.0),
-      getCircuitPosition(0.365 * totalS, TRACK_HALF_WIDTH + 2.0),
-      getCircuitPosition(0.382 * totalS, TRACK_HALF_WIDTH + 2.0),
-      getCircuitPosition(0.398 * totalS, TRACK_HALF_WIDTH + 2.0),
+      { pose: getCircuitPosition(0.036 * totalS, TRACK_HALF_WIDTH + 1.8), label: '150' as const },
+      { pose: getCircuitPosition(0.048 * totalS, TRACK_HALF_WIDTH + 1.8), label: '100' as const },
+      { pose: getCircuitPosition(0.060 * totalS, TRACK_HALF_WIDTH + 1.8), label: '50' as const },
+      { pose: getCircuitPosition(0.365 * totalS, TRACK_HALF_WIDTH + 1.8), label: '150' as const },
+      { pose: getCircuitPosition(0.382 * totalS, TRACK_HALF_WIDTH + 1.8), label: '100' as const },
+      { pose: getCircuitPosition(0.398 * totalS, TRACK_HALF_WIDTH + 1.8), label: '50' as const },
     ];
 
     return { drs1, drs2, retaOpostaMid, bridgeOposta, sennaStand, brakeBoards };
   }, []);
 
-  // Instanced Atlantic Forest trees grounded via terrainHeightAt(x, z)
+  // Instanced FIA Tecpro / Tire Barrier Stacks inside corner outer barriers
+  const tecproRef = useRef<THREE.InstancedMesh>(null);
+  const tecproCount = 96;
+
+  useEffect(() => {
+    if (!tecproRef.current) return;
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    const ranges: [number, number, 'outer' | 'inner'][] = [
+      [0.062, 0.132, 'outer'],
+      [0.172, 0.228, 'outer'],
+      [0.402, 0.472, 'outer'],
+      [0.725, 0.785, 'inner'],
+      [0.832, 0.895, 'outer'],
+    ];
+    let placed = 0;
+    const totalS = CIRCUIT_SAMPLES[TRACK_SAMPLES - 1].s;
+
+    for (const [fStart, fEnd, side] of ranges) {
+      const steps = 18;
+      for (let k = 0; k < steps && placed < tecproCount; k++) {
+        const frac = fStart + (k / (steps - 1)) * (fEnd - fStart);
+        const sIdx = Math.floor(frac * TRACK_SAMPLES) % TRACK_SAMPLES;
+        const baseOff = getInterlagosBarrierOffset(sIdx, side);
+        const latOff = side === 'outer' ? baseOff - 0.82 : baseOff + 0.82;
+        const p = getCircuitPosition(frac * totalS, latOff, 'interlagos');
+        const nonLocal = getNearestNonLocalTrackDist(p.x, p.z, sIdx, 30, 'interlagos');
+        if (nonLocal < TRACK_HALF_WIDTH + 3.6) continue;
+
+        dummy.position.set(p.x, p.y + 0.45, p.z);
+        dummy.rotation.set(0, p.angle, p.pitchAngle);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        tecproRef.current.setMatrixAt(placed, dummy.matrix);
+        color.set(placed % 3 === 0 ? '#dc2626' : placed % 3 === 1 ? '#f8fafc' : '#0284c7');
+        tecproRef.current.setColorAt(placed, color);
+        placed++;
+      }
+    }
+    tecproRef.current.count = placed;
+    tecproRef.current.instanceMatrix.needsUpdate = true;
+    if (tecproRef.current.instanceColor) tecproRef.current.instanceColor.needsUpdate = true;
+    tecproRef.current.computeBoundingSphere();
+  }, []);
+
+  // Instanced Pit Wall Posts along Muro dos Boxes
+  const pitPostRef = useRef<THREE.InstancedMesh>(null);
+  const pitPostOffsets = useMemo(() => [-70, -56, -42, -28, -14, 0, 14, 28, 42, 56, 70], []);
+  useEffect(() => {
+    if (!pitPostRef.current) return;
+    const dummy = new THREE.Object3D();
+    pitPostOffsets.forEach((px, idx) => {
+      dummy.position.set(px, 2.05, 0);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      pitPostRef.current!.setMatrixAt(idx, dummy.matrix);
+    });
+    pitPostRef.current.instanceMatrix.needsUpdate = true;
+    pitPostRef.current.computeBoundingSphere();
+  }, [pitPostOffsets]);
+
+  // Instanced Atlantic Forest trees grounded via fast terrainHeightAt(x, z)
   const treeCount = 240;
   const trunkMeshRef = useRef<THREE.InstancedMesh>(null);
   const crownMeshRef = useRef<THREE.InstancedMesh>(null);
@@ -2001,7 +2307,7 @@ const InterlagosCircuitScenery = ({
     const color = new THREE.Color();
     let placed = 0;
 
-    for (let i = 0; i < 1200 && placed < treeCount; i++) {
+    for (let i = 0; i < 1400 && placed < treeCount; i++) {
       const r1 = Math.sin(i * 12.9898) * 43758.5453;
       const rand1 = r1 - Math.floor(r1);
       const r2 = Math.sin(i * 78.233) * 43758.5453;
@@ -2009,37 +2315,30 @@ const InterlagosCircuitScenery = ({
       const r3 = Math.sin(i * 39.346) * 43758.5453;
       const rand3 = r3 - Math.floor(r3);
 
-      const x = (rand1 - 0.5) * 620;
-      const z = (rand2 - 0.5) * 520;
+      const x = (rand1 - 0.5) * 640;
+      const z = (rand2 - 0.5) * 540;
 
       // Clear of main track corridor (> 28m)
-      let minTrackDistSq = Infinity;
-      for (let s = 0; s < TRACK_SAMPLES; s += 5) {
-        const samp = CIRCUIT_SAMPLES[s];
-        const dx = x - samp.x;
-        const dz = z - samp.z;
-        const dSq = dx * dx + dz * dz;
-        if (dSq < minTrackDistSq) minTrackDistSq = dSq;
-      }
-      if (minTrackDistSq < 28 * 28) continue;
+      const nearest = getNearestTrackInfo(x, z, 'interlagos');
+      if (nearest.dist < 28) continue;
 
-      // Clear of Pit Complex, Main Grandstand & Lago de Interlagos
-      if (x > -90 && x < 148 && z > 104 && z < 200) continue;
-      const ldx = (x - LAKE_CENTER.x) / (LAKE_CENTER.radiusX + 5);
-      const ldz = (z - LAKE_CENTER.z) / (LAKE_CENTER.radiusZ + 5);
+      // Clear of Pit Complex, Main Grandstand, Senna Grandstand & Lago de Interlagos
+      if (x > -105 && x < 175 && z > 106 && z < 210) continue;
+      const ldx = (x - LAKE_CENTER.x) / (LAKE_CENTER.radiusX + 6);
+      const ldz = (z - LAKE_CENTER.z) / (LAKE_CENTER.radiusZ + 6);
       if (ldx * ldx + ldz * ldz < 1.0) continue;
 
-      const groundY = terrainHeightAt(x, z);
+      const groundY = terrainHeightAt(x, z, 'interlagos');
       const scale = 0.85 + rand3 * 0.75;
 
-      dummy.position.set(x, groundY + 1.3 * scale - 0.2, z);
+      dummy.position.set(x, groundY + 1.3 * scale - 0.25, z);
       dummy.scale.set(scale, scale, scale);
       dummy.rotation.y = rand1 * Math.PI * 2;
       dummy.updateMatrix();
       trunkMeshRef.current.setMatrixAt(placed, dummy.matrix);
 
-      dummy.position.set(x, groundY + 4.1 * scale - 0.2, z);
-      dummy.scale.set(scale * 1.1, scale * (0.95 + rand2 * 0.3), scale * 1.1);
+      dummy.position.set(x, groundY + 4.1 * scale - 0.25, z);
+      dummy.scale.set(scale * 1.15, scale * (0.95 + rand2 * 0.3), scale * 1.15);
       dummy.updateMatrix();
       crownMeshRef.current.setMatrixAt(placed, dummy.matrix);
 
@@ -2057,7 +2356,7 @@ const InterlagosCircuitScenery = ({
     crownMeshRef.current.computeBoundingSphere();
   }, []);
 
-  const garageDoorOffsets = useMemo(() => [-50, -30, -10, 10, 30, 50], []);
+  const garageDoorOffsets = useMemo(() => [-48, -28, -8, 12, 32, 52], []);
 
   return (
     <group>
@@ -2071,7 +2370,7 @@ const InterlagosCircuitScenery = ({
         />
       </mesh>
 
-      {/* Lago de Interlagos (Infield Lake beside Descida do Lago) */}
+      {/* Lago de Interlagos (Infield Lake beside Descida do Lago with Normal-Mapped Ripples) */}
       <mesh
         position={[LAKE_CENTER.x, LAKE_CENTER.y, LAKE_CENTER.z]}
         rotation={[-Math.PI / 2, 0, -0.12]}
@@ -2081,18 +2380,25 @@ const InterlagosCircuitScenery = ({
         <circleGeometry args={[32, 36]} />
         <meshStandardMaterial
           color="#0e7490"
-          roughness={0.14}
-          metalness={0.55}
-          envMapIntensity={1.2}
+          normalMap={textures.waterNormal}
+          normalScale={WATER_NORMAL_SCALE}
+          roughness={0.12}
+          metalness={0.62}
+          envMapIntensity={1.35}
         />
       </mesh>
 
-      {/* Main Circuit Asphalt Ribbon */}
+      {/* Main Circuit Asphalt Ribbon (PBR Rubbered Racing Groove) */}
       <mesh geometry={geometries.asphalt} receiveShadow>
-        <meshStandardMaterial map={textures.asphalt} roughness={0.78} metalness={0.05} />
+        <meshStandardMaterial
+          map={textures.asphalt}
+          roughnessMap={textures.asphaltRoughness}
+          roughness={0.85}
+          metalness={0.06}
+        />
       </mesh>
 
-      {/* Dedicated Pit Lane Asphalt */}
+      {/* Dedicated FIA Pit Lane Asphalt seamlessly connected at Junção exit & T1 entry */}
       <mesh geometry={geometries.pitLane} receiveShadow>
         <meshStandardMaterial map={textures.pitAsphalt} roughness={0.82} metalness={0.04} />
       </mesh>
@@ -2101,7 +2407,7 @@ const InterlagosCircuitScenery = ({
       <mesh geometry={geometries.outerKerb} receiveShadow>
         <meshStandardMaterial
           map={textures.kerb}
-          roughness={0.7}
+          roughness={0.68}
           polygonOffset
           polygonOffsetFactor={-1}
           polygonOffsetUnits={-1}
@@ -2110,7 +2416,7 @@ const InterlagosCircuitScenery = ({
       <mesh geometry={geometries.innerKerb} receiveShadow>
         <meshStandardMaterial
           map={textures.kerb}
-          roughness={0.7}
+          roughness={0.68}
           polygonOffset
           polygonOffsetFactor={-1}
           polygonOffsetUnits={-1}
@@ -2125,7 +2431,7 @@ const InterlagosCircuitScenery = ({
         geometries.runoffJuncao,
       ].map((g, idx) => (
         <mesh key={`runoff-${idx}`} geometry={g} receiveShadow>
-          <meshStandardMaterial color={idx % 2 === 0 ? '#166534' : '#0369a1'} roughness={0.85} />
+          <meshStandardMaterial color={idx % 2 === 0 ? '#166534' : '#0369a1'} roughness={0.84} />
         </mesh>
       ))}
 
@@ -2143,20 +2449,26 @@ const InterlagosCircuitScenery = ({
         </mesh>
       ))}
 
-      {/* Gravel Runoff Traps */}
+      {/* Textured Gravel Runoff Traps strictly enclosed inside outer/inner barriers */}
       {[geometries.gravelSenna, geometries.gravelLago, geometries.gravelBico].map((g, i) => (
         <mesh key={`gravel-${i}`} geometry={g} receiveShadow>
-          <meshStandardMaterial color="#b4ab9c" roughness={0.98} />
+          <meshStandardMaterial map={textures.gravel} roughness={0.98} />
         </mesh>
       ))}
 
-      {/* Continuous 3D Safety Barriers */}
+      {/* Continuous Clearance-Verified 3D Safety Barriers */}
       <mesh geometry={geometries.outerBarrier} castShadow receiveShadow>
-        <meshStandardMaterial color="#cbd5e1" roughness={0.55} metalness={0.35} />
+        <meshStandardMaterial color="#cbd5e1" roughness={0.52} metalness={0.35} />
       </mesh>
       <mesh geometry={geometries.innerBarrier} castShadow receiveShadow>
-        <meshStandardMaterial color="#94a3b8" roughness={0.6} metalness={0.25} />
+        <meshStandardMaterial color="#94a3b8" roughness={0.58} metalness={0.28} />
       </mesh>
+
+      {/* Instanced FIA Tecpro / Tire Barrier Stacks */}
+      <instancedMesh ref={tecproRef} args={[undefined, undefined, tecproCount]} receiveShadow>
+        <boxGeometry args={[1.65, 0.9, 0.85]} />
+        <meshStandardMaterial roughness={0.72} metalness={0.1} />
+      </instancedMesh>
 
       {/* Checkered Start/Finish Line aligned flush with uphill Subida dos Boxes gradient */}
       <group
@@ -2179,29 +2491,21 @@ const InterlagosCircuitScenery = ({
       <StartingGridMarkings total={totalRacers} />
 
       {/* Setor A: Main Straight Covered Grandstand (Arquibancada Principal along Subida dos Boxes) */}
-      <group position={[18, 13.0, 186]} rotation={[0, 0, 0.052]}>
-        {/* Concrete Base Plinth extending deep into hillside */}
+      <group position={[18, 13.2, 182]} rotation={[0, 0, 0.054]}>
         <mesh position={[0, -2.5, 0]} castShadow receiveShadow>
           <boxGeometry args={[128, 9.0, 16]} />
           <meshStandardMaterial color="#334155" roughness={0.88} />
         </mesh>
-        {/* Multi-row Spectator Seating Tiers facing Track (-Z) */}
-        <mesh position={[0, 3.0, -3.5]} rotation={[-0.36, 0, 0]} castShadow receiveShadow>
-          <boxGeometry args={[124, 1.2, 11]} />
-          <meshStandardMaterial color="#15803d" roughness={0.78} />
+        <mesh position={[0, 3.3, -2.2]} rotation={[-0.36, 0, 0]} castShadow receiveShadow>
+          <boxGeometry args={[124, 1.2, 13.5]} />
+          <meshStandardMaterial map={textures.seatsMain} roughness={0.78} />
         </mesh>
-        <mesh position={[0, 4.4, 1.5]} rotation={[-0.36, 0, 0]} castShadow receiveShadow>
-          <boxGeometry args={[124, 1.2, 7.5]} />
-          <meshStandardMaterial color="#eab308" roughness={0.78} />
-        </mesh>
-        {/* Cantilever Steel Roof Pillars */}
         {[-54, -27, 0, 27, 54].map((px, i) => (
           <mesh key={`gs-col-${i}`} position={[px, 6.4, 6.2]} castShadow>
             <boxGeometry args={[0.9, 9.4, 1.1]} />
             <meshStandardMaterial color="#e2e8f0" metalness={0.65} roughness={0.35} />
           </mesh>
         ))}
-        {/* Iconic Angled White & Green Canopy Roof */}
         <mesh position={[0, 11.2, -1.2]} rotation={[0.08, 0, 0]} castShadow>
           <boxGeometry args={[132, 0.75, 19]} />
           <meshStandardMaterial color="#f8fafc" roughness={0.45} metalness={0.25} />
@@ -2212,28 +2516,24 @@ const InterlagosCircuitScenery = ({
         </mesh>
       </group>
 
-      {/* Prédio dos Boxes (Interlagos Pit Building & Paddock Complex) */}
-      <group position={[10, 12.6, 113]} rotation={[0, 0, 0.052]}>
-        {/* Foundation Plinth */}
+      {/* Prédio dos Boxes (Interlagos Pit Building & Paddock Complex — clear of Mergulho/Bico de Pato) */}
+      <group position={[12, 12.6, 122.5]} rotation={[0, 0, 0.054]}>
         <mesh position={[0, -2.5, 0]} receiveShadow>
-          <boxGeometry args={[134, 5.2, 10]} />
+          <boxGeometry args={[124, 5.2, 10]} />
           <meshStandardMaterial color="#475569" roughness={0.9} />
         </mesh>
-        {/* Ground Floor Team Garages */}
         <mesh position={[0, 2.4, 0]} castShadow receiveShadow>
-          <boxGeometry args={[130, 4.8, 9.2]} />
-          <meshStandardMaterial color="#1e293b" roughness={0.65} metalness={0.25} />
+          <boxGeometry args={[120, 4.8, 9.2]} />
+          <meshStandardMaterial color="#1e293b" roughness={0.62} metalness={0.28} />
         </mesh>
-        {/* Individual Garage Doors facing Pit Lane (+Z) */}
         {garageDoorOffsets.map((gx, idx) => (
           <mesh key={`gdoor-${idx}`} position={[gx, 1.85, 4.65]}>
             <boxGeometry args={[14, 3.2, 0.22]} />
-            <meshStandardMaterial color="#0f172a" roughness={0.5} metalness={0.45} />
+            <meshStandardMaterial color="#0f172a" roughness={0.45} metalness={0.55} />
           </mesh>
         ))}
-        {/* Second-Floor Hospitality Glass Lounge */}
         <mesh position={[0, 6.2, 0.3]} castShadow>
-          <boxGeometry args={[126, 2.8, 8.6]} />
+          <boxGeometry args={[116, 2.8, 8.6]} />
           <meshPhysicalMaterial
             color="#0c4a6e"
             metalness={0.85}
@@ -2241,71 +2541,71 @@ const InterlagosCircuitScenery = ({
             clearcoat={0.9}
           />
         </mesh>
-        {/* Pit Complex Overhanging Roof & Brazilian GP Header Fascia */}
         <mesh position={[0, 8.1, 0.8]} castShadow>
-          <boxGeometry args={[132, 0.65, 12.5]} />
+          <boxGeometry args={[122, 0.65, 12.5]} />
           <meshStandardMaterial color="#f1f5f9" roughness={0.4} metalness={0.3} />
         </mesh>
         <mesh position={[0, 8.15, 6.9]}>
-          <boxGeometry args={[132, 0.8, 0.4]} />
+          <boxGeometry args={[122, 0.8, 0.4]} />
           <meshStandardMaterial color="#15803d" roughness={0.4} />
         </mesh>
         <mesh position={[0, 7.65, 6.9]}>
-          <boxGeometry args={[132, 0.25, 0.42]} />
+          <boxGeometry args={[122, 0.25, 0.42]} />
           <meshStandardMaterial color="#facc15" roughness={0.35} />
         </mesh>
       </group>
 
-      {/* Muro dos Boxes (Interlagos F1 Concrete Pit Wall & Team Timing Stands) */}
-      <group position={[30, 13.6, 136.5]} rotation={[0, 0, 0.052]}>
-        {/* Concrete Pit Wall separating Pit Lane from the Main Straight */}
+      {/* Muro dos Boxes (Concrete Pit Wall between Main Straight & Pit Lane) */}
+      <group position={[24, 13.35, 141.6]} rotation={[0, 0, 0.054]}>
         <mesh position={[0, -0.3, 0]} castShadow receiveShadow>
-          <boxGeometry args={[154, 3.4, 0.65]} />
+          <boxGeometry args={[146, 3.4, 0.65]} />
           <meshStandardMaterial color="#475569" roughness={0.75} metalness={0.2} />
         </mesh>
         <mesh position={[0, 1.45, 0]}>
-          <boxGeometry args={[154, 0.12, 0.72]} />
+          <boxGeometry args={[146, 0.12, 0.72]} />
           <meshStandardMaterial color="#f8fafc" roughness={0.4} />
         </mesh>
-        {/* Safety Catch Fencing & Team Pit Perches */}
-        {[-68, -44, -20, 4, 28, 52, 76].map((px, idx) => (
-          <group key={`pwall-post-${idx}`} position={[px, 1.4, 0]}>
-            <mesh position={[0, 0.65, 0]}>
-              <boxGeometry args={[0.08, 1.3, 0.08]} />
-              <meshStandardMaterial color="#1e293b" metalness={0.8} roughness={0.3} />
+        {/* Single textured Catch-Fence Ribbon + Instanced Steel Posts */}
+        <mesh position={[0, 2.15, 0]}>
+          <planeGeometry args={[144, 1.35]} />
+          <meshStandardMaterial
+            map={textures.catchFence}
+            transparent
+            alphaTest={0.25}
+            side={THREE.DoubleSide}
+            roughness={0.45}
+            metalness={0.65}
+          />
+        </mesh>
+        <instancedMesh ref={pitPostRef} args={[undefined, undefined, pitPostOffsets.length]}>
+          <boxGeometry args={[0.1, 1.4, 0.1]} />
+          <meshStandardMaterial color="#1e293b" metalness={0.8} roughness={0.3} />
+        </instancedMesh>
+        {/* Team Pit Perch / Telemetry Canopies on pit-lane side (-Z) */}
+        {[-60, -36, -12, 12, 36, 60].map((px, idx) => (
+          <group key={`pwall-perch-${idx}`} position={[px, 1.4, -1.25]}>
+            <mesh position={[0, 0.2, 0]} castShadow>
+              <boxGeometry args={[4.2, 1.1, 1.5]} />
+              <meshStandardMaterial color="#0f172a" roughness={0.6} />
             </mesh>
-            <mesh position={[0, 0.75, 0]}>
-              <boxGeometry args={[22, 0.75, 0.02]} />
-              <meshStandardMaterial color="#334155" wireframe transparent opacity={0.65} />
+            <mesh position={[0, 1.05, 0]}>
+              <boxGeometry args={[4.4, 0.1, 1.7]} />
+              <meshStandardMaterial color="#16a34a" roughness={0.4} />
             </mesh>
-            {/* Team Pit Perch / Telemetry Canopy on the pit-lane side (-Z) */}
-            <group position={[0, 0.1, -1.2]}>
-              <mesh position={[0, 0.2, 0]} castShadow>
-                <boxGeometry args={[4.2, 1.1, 1.6]} />
-                <meshStandardMaterial color="#0f172a" roughness={0.6} />
-              </mesh>
-              {/* Monitors & Awning */}
-              <mesh position={[0, 1.1, 0]}>
-                <boxGeometry args={[4.4, 0.1, 1.8]} />
-                <meshStandardMaterial color="#16a34a" roughness={0.4} />
-              </mesh>
-              <mesh position={[0, 0.6, -0.7]}>
-                <boxGeometry args={[3.6, 0.45, 0.08]} />
-                <meshStandardMaterial color="#0284c7" emissive="#0284c7" emissiveIntensity={0.6} />
-              </mesh>
-            </group>
+            <mesh position={[0, 0.55, -0.7]}>
+              <boxGeometry args={[3.6, 0.42, 0.08]} />
+              <meshStandardMaterial color="#0284c7" emissive="#0284c7" emissiveIntensity={0.6} />
+            </mesh>
           </group>
         ))}
       </group>
 
       {/* Torre de Controle de Interlagos (Race Control Timing Tower near Pit Exit) */}
-      <group position={[88, 15.2, 113]}>
-        {/* Structural Pedestal & Shaft */}
+      <group position={[88, 15.1, 122.5]}>
         <mesh position={[0, 8.5, 0]} castShadow receiveShadow>
           <cylinderGeometry args={[2.3, 2.8, 19, 12]} />
           <meshStandardMaterial color="#e2e8f0" roughness={0.55} metalness={0.2} />
         </mesh>
-        {/* Observation Deck Tiers */}
         <mesh position={[0, 14.5, 0]} castShadow>
           <cylinderGeometry args={[4.4, 3.8, 2.8, 16]} />
           <meshPhysicalMaterial color="#0369a1" metalness={0.85} roughness={0.14} clearcoat={0.9} />
@@ -2318,7 +2618,6 @@ const InterlagosCircuitScenery = ({
           <cylinderGeometry args={[5.6, 5.6, 0.8, 16]} />
           <meshStandardMaterial color="#f8fafc" roughness={0.35} />
         </mesh>
-        {/* Timing Mast */}
         <mesh position={[0, 23.0, 0]}>
           <cylinderGeometry args={[0.14, 0.28, 7.2, 8]} />
           <meshStandardMaterial color="#ef4444" metalness={0.7} roughness={0.3} />
@@ -2336,7 +2635,7 @@ const InterlagosCircuitScenery = ({
         </mesh>
         <mesh position={[0, 4.8, -2.5]} rotation={[-0.32, 0, 0]} castShadow>
           <boxGeometry args={[82, 1.0, 9.5]} />
-          <meshStandardMaterial color="#0284c7" roughness={0.75} />
+          <meshStandardMaterial map={textures.seatsBlue} roughness={0.75} />
         </mesh>
         <mesh position={[0, 8.6, 0]} castShadow>
           <boxGeometry args={[88, 0.6, 15]} />
@@ -2348,53 +2647,53 @@ const InterlagosCircuitScenery = ({
         </mesh>
       </group>
 
-      {/* Arquibancada S do Senna (Turn 1-2 Spectator Stand) */}
+      {/* Arquibancada S do Senna (Outside T1 Braking Approach — completely clear of T1 & T2) */}
       <group
         position={[landmarks.sennaStand.x, landmarks.sennaStand.y - 0.5, landmarks.sennaStand.z]}
         rotation={[0, landmarks.sennaStand.angle, 0]}
       >
         <mesh position={[0, -0.5, 0]} castShadow receiveShadow>
-          <boxGeometry args={[56, 8.8, 12]} />
+          <boxGeometry args={[52, 8.8, 12]} />
           <meshStandardMaterial color="#334155" roughness={0.88} />
         </mesh>
         <mesh position={[0, 4.4, -2.2]} rotation={[-0.32, 0, 0]} castShadow>
-          <boxGeometry args={[52, 0.9, 8.5]} />
-          <meshStandardMaterial color="#16a34a" roughness={0.78} />
+          <boxGeometry args={[48, 0.9, 8.5]} />
+          <meshStandardMaterial map={textures.seatsMain} roughness={0.78} />
         </mesh>
         <mesh position={[0, 7.8, 0]} castShadow>
-          <boxGeometry args={[58, 0.55, 13.5]} />
+          <boxGeometry args={[54, 0.55, 13.5]} />
           <meshStandardMaterial color="#f1f5f9" roughness={0.45} />
         </mesh>
       </group>
 
-      {/* Overhead Sponsor / Pedestrian Bridge spanning Reta Oposta */}
+      {/* Overhead Sponsor / Pedestrian Bridge spanning Reta Oposta (towers outside 12.6m barriers) */}
       <group
         position={[landmarks.bridgeOposta.x, landmarks.bridgeOposta.y, landmarks.bridgeOposta.z]}
         rotation={[0, landmarks.bridgeOposta.angle, 0]}
       >
-        <mesh position={[0, 4.2, TRACK_HALF_WIDTH + 2.2]} castShadow>
-          <boxGeometry args={[1.4, 9.0, 1.4]} />
+        <mesh position={[0, 4.2, TRACK_HALF_WIDTH + 4.4]} castShadow>
+          <boxGeometry args={[1.4, 9.2, 1.4]} />
           <meshStandardMaterial color="#1e293b" metalness={0.7} roughness={0.3} />
         </mesh>
-        <mesh position={[0, 4.2, -TRACK_HALF_WIDTH - 2.2]} castShadow>
-          <boxGeometry args={[1.4, 9.0, 1.4]} />
+        <mesh position={[0, 4.2, -TRACK_HALF_WIDTH - 4.4]} castShadow>
+          <boxGeometry args={[1.4, 9.2, 1.4]} />
           <meshStandardMaterial color="#1e293b" metalness={0.7} roughness={0.3} />
         </mesh>
         <mesh position={[0, 8.5, 0]} castShadow>
-          <boxGeometry args={[2.4, 1.8, TRACK_WIDTH + 6.4]} />
+          <boxGeometry args={[2.4, 1.8, TRACK_WIDTH + 10.6]} />
           <meshStandardMaterial color="#15803d" roughness={0.45} metalness={0.2} />
         </mesh>
         <mesh position={[0, 7.7, 0]}>
-          <boxGeometry args={[2.5, 0.35, TRACK_WIDTH + 6.4]} />
+          <boxGeometry args={[2.5, 0.35, TRACK_WIDTH + 10.6]} />
           <meshStandardMaterial color="#facc15" roughness={0.35} />
         </mesh>
       </group>
 
       {/* Trackside DRS Zone Indicator Boards */}
       {[landmarks.drs1, landmarks.drs2].map((b, i) => (
-        <group key={`drs-board-${i}`} position={[b.x, b.y + 1.2, b.z]} rotation={[0, b.angle, 0]}>
+        <group key={`drs-board-${i}`} position={[b.x, b.y + 1.1, b.z]} rotation={[0, b.angle, 0]}>
           <mesh>
-            <boxGeometry args={[0.25, 1.8, 0.25]} />
+            <boxGeometry args={[0.25, 1.9, 0.25]} />
             <meshStandardMaterial color="#1e293b" metalness={0.8} roughness={0.3} />
           </mesh>
           <mesh position={[0, 0.9, 0]}>
@@ -2404,23 +2703,22 @@ const InterlagosCircuitScenery = ({
         </group>
       ))}
 
-      {/* Braking Distance Marker Boards (150m / 100m / 50m) */}
-      {landmarks.brakeBoards.map((b, i) => (
-        <group key={`brake-board-${i}`} position={[b.x, b.y + 0.9, b.z]} rotation={[0, b.angle, 0]}>
-          <mesh>
-            <boxGeometry args={[0.16, 1.4, 0.16]} />
-            <meshStandardMaterial color="#1e293b" />
-          </mesh>
-          <mesh position={[0, 0.65, 0]}>
-            <boxGeometry args={[0.18, 0.95, 1.5]} />
-            <meshStandardMaterial color="#f8fafc" roughness={0.5} />
-          </mesh>
-          <mesh position={[-0.02, 0.65, 0]}>
-            <boxGeometry args={[0.2, 0.28, 1.52]} />
-            <meshStandardMaterial color="#dc2626" roughness={0.5} />
-          </mesh>
-        </group>
-      ))}
+      {/* Crisp 150m / 100m / 50m Braking Distance Marker Boards */}
+      {landmarks.brakeBoards.map(({ pose: b, label }, i) => {
+        const tex = label === '150' ? textures.brake150 : label === '100' ? textures.brake100 : textures.brake50;
+        return (
+          <group key={`brake-board-${i}`} position={[b.x, b.y + 0.85, b.z]} rotation={[0, b.angle, 0]}>
+            <mesh>
+              <boxGeometry args={[0.14, 1.5, 0.14]} />
+              <meshStandardMaterial color="#1e293b" />
+            </mesh>
+            <mesh position={[0, 0.65, 0]}>
+              <boxGeometry args={[0.16, 0.95, 1.4]} />
+              <meshStandardMaterial map={tex} roughness={0.45} />
+            </mesh>
+          </group>
+        );
+      })}
 
       {/* Instanced Atlantic Forest Trees */}
       <instancedMesh ref={trunkMeshRef} args={[undefined, undefined, treeCount]} castShadow receiveShadow>
@@ -2448,25 +2746,37 @@ const DaytonaCircuitScenery = ({
   const maxAniso = useMemo(() => gl.capabilities.getMaxAnisotropy(), [gl]);
 
   const textures = useMemo(() => {
+    const asphaltMaps = createAsphaltMaps(maxAniso, true);
     return {
-      asphalt: createDaytonaAsphaltTexture(maxAniso),
+      asphalt: asphaltMaps.map,
+      asphaltRoughness: asphaltMaps.roughnessMap,
       apron: createApronTexture(maxAniso),
       pitAsphalt: createPitAsphaltTexture(maxAniso),
       turf: createTurfTexture(maxAniso),
+      waterNormal: createWaterNormalMap(maxAniso),
       checkered: createCheckeredTexture(maxAniso),
+      catchFence: createCatchFenceTexture(maxAniso),
+      turfEmblem: createDaytonaTurfEmblemTexture(maxAniso),
+      seatsBlue: createGrandstandSeatsTexture(maxAniso, '#0284c7', '#facc15'),
+      seatsRed: createGrandstandSeatsTexture(maxAniso, '#dc2626', '#f8fafc'),
+      seatsGold: createGrandstandSeatsTexture(maxAniso, '#eab308', '#0284c7'),
     };
   }, [maxAniso]);
 
   const geometries = useMemo(() => {
     const terrain = createTerrainGeometry('daytona');
     const asphalt = createCircuitRibbonGeometry(-DAYTONA_HALF_WIDTH, DAYTONA_HALF_WIDTH, 0, 20, 0, 1, 'daytona');
-    // Watertight flat inner apron flush with inner banked edge (y = 0)
-    const innerApron = createCircuitRibbonGeometry(-DAYTONA_HALF_WIDTH - 4.2, -DAYTONA_HALF_WIDTH, 0, 18, 0, 1, 'daytona', 0);
-    const pitLane = createDaytonaPitLaneGeometry(4.4, 0.018);
+    // Watertight flat 5.5m inner apron flush with inner banked edge (y = 0)
+    const innerApron = createCircuitRibbonGeometry(-DAYTONA_HALF_WIDTH - 5.5, -DAYTONA_HALF_WIDTH, 0, 18, 0, 1, 'daytona', 0);
+    const pitLane = createDaytonaPitLaneGeometry(3.8, 0.018);
 
-    // Outer 31°-banked SAFER concrete barrier + top red/white rail
-    const outerBarrier = createCircuitBarrierGeometry(DAYTONA_HALF_WIDTH + 0.52, 1.55, 0.72, -0.15, 0, 1, 'daytona');
-    const outerRail = createCircuitBarrierGeometry(DAYTONA_HALF_WIDTH + 0.52, 0.24, 0.78, 1.4, 0, 1, 'daytona');
+    // Outer 31°-banked SAFER concrete barrier (0.35m margin outside white line) + top red/white rail
+    const outerBarrier = createCircuitBarrierGeometry(DAYTONA_HALF_WIDTH + 0.72, 1.55, 0.72, -0.15, 0, 1, 'daytona');
+    const outerRail = createCircuitBarrierGeometry(DAYTONA_HALF_WIDTH + 0.72, 0.24, 0.78, 1.4, 0, 1, 'daytona');
+    // Continuous semi-transparent Catch Fence mesh mounted atop the SAFER wall
+    const catchFence = createVerticalWallRibbonGeometry(DAYTONA_HALF_WIDTH + 0.82, 1.55, 2.55, 11, 'daytona');
+    // Smooth spline-aligned grass embankment behind the outer SAFER wall
+    const outerBerm = createDaytonaEmbankmentGeometry();
 
     return {
       terrain,
@@ -2475,6 +2785,8 @@ const DaytonaCircuitScenery = ({
       pitLane,
       outerBarrier,
       outerRail,
+      catchFence,
+      outerBerm,
     };
   }, []);
 
@@ -2486,25 +2798,33 @@ const DaytonaCircuitScenery = ({
   }, [textures, geometries]);
 
   const startPose = useMemo(() => getCircuitPosition(0, 0, 'daytona'), []);
-  const catchFencePosts = useMemo(() => {
-    const arr: { x: number; y: number; z: number; angle: number }[] = [];
+
+  // Instanced Catch Fence Steel Posts (72 posts -> 1 draw call)
+  const fencePostCount = 72;
+  const fencePostRef = useRef<THREE.InstancedMesh>(null);
+  useEffect(() => {
+    if (!fencePostRef.current) return;
+    const dummy = new THREE.Object3D();
     const totalS = getCircuitConfig('daytona').perimeter;
-    const count = 48;
-    for (let i = 0; i < count; i++) {
-      const p = getCircuitPosition((i / count) * totalS, DAYTONA_HALF_WIDTH + 0.55, 'daytona');
-      arr.push({ x: p.x, y: p.y + 1.5, z: p.z, angle: p.angle });
+    for (let i = 0; i < fencePostCount; i++) {
+      const p = getCircuitPosition((i / fencePostCount) * totalS, DAYTONA_HALF_WIDTH + 0.85, 'daytona');
+      dummy.position.set(p.x, p.y + 2.8, p.z);
+      dummy.rotation.set(0, p.angle, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      fencePostRef.current.setMatrixAt(i, dummy.matrix);
     }
-    return arr;
+    fencePostRef.current.instanceMatrix.needsUpdate = true;
+    fencePostRef.current.computeBoundingSphere();
   }, []);
 
-  // Instanced Florida palm & coastal trees grounded via terrainHeightAt(x, z, 'daytona')
+  // Instanced Florida palm & coastal trees grounded via fast terrainHeightAt(x, z, 'daytona')
   const treeCount = 190;
   const trunkMeshRef = useRef<THREE.InstancedMesh>(null);
   const crownMeshRef = useRef<THREE.InstancedMesh>(null);
 
   useEffect(() => {
     if (!trunkMeshRef.current || !crownMeshRef.current) return;
-    const daytonaSamples = getCircuitConfig('daytona').samples;
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
     let placed = 0;
@@ -2517,21 +2837,14 @@ const DaytonaCircuitScenery = ({
       const r3 = Math.sin(i * 29.417) * 43758.5453;
       const rand3 = r3 - Math.floor(r3);
 
-      const x = (rand1 - 0.5) * 780;
-      const z = (rand2 - 0.5) * 560;
+      const x = (rand1 - 0.5) * 800;
+      const z = (rand2 - 0.5) * 580;
 
-      // Stay clear of track corridor (> 42m) & tri-oval grandstand
-      let minTrackDistSq = Infinity;
-      for (let s = 0; s < TRACK_SAMPLES; s += 6) {
-        const samp = daytonaSamples[s];
-        const dx = x - samp.x;
-        const dz = z - samp.z;
-        const dSq = dx * dx + dz * dz;
-        if (dSq < minTrackDistSq) minTrackDistSq = dSq;
-      }
-      if (minTrackDistSq < 42 * 42) continue;
+      // Stay clear of track corridor (> 42m), Tri-Oval Pit Road & 3-Wing Stadium
+      const nearest = getNearestTrackInfo(x, z, 'daytona');
+      if (nearest.dist < 42) continue;
 
-      if (x > -150 && x < 150 && z > 45 && z < 235) continue;
+      if (x > -190 && x < 190 && z > 35 && z < 235) continue;
       const ldx = (x - DAYTONA_LAKE_CENTER.x) / (DAYTONA_LAKE_CENTER.radiusX + 8);
       const ldz = (z - DAYTONA_LAKE_CENTER.z) / (DAYTONA_LAKE_CENTER.radiusZ + 8);
       if (ldx * ldx + ldz * ldz < 1.0) continue;
@@ -2539,13 +2852,13 @@ const DaytonaCircuitScenery = ({
       const groundY = terrainHeightAt(x, z, 'daytona');
       const scale = 0.9 + rand3 * 0.75;
 
-      dummy.position.set(x, groundY + 1.8 * scale - 0.2, z);
+      dummy.position.set(x, groundY + 1.8 * scale - 0.25, z);
       dummy.scale.set(scale * 0.85, scale * 1.4, scale * 0.85);
       dummy.rotation.y = rand1 * Math.PI * 2;
       dummy.updateMatrix();
       trunkMeshRef.current.setMatrixAt(placed, dummy.matrix);
 
-      dummy.position.set(x, groundY + 4.4 * scale - 0.1, z);
+      dummy.position.set(x, groundY + 4.4 * scale - 0.15, z);
       dummy.scale.set(scale * 1.3, scale * 0.8, scale * 1.3);
       dummy.updateMatrix();
       crownMeshRef.current.setMatrixAt(placed, dummy.matrix);
@@ -2566,14 +2879,28 @@ const DaytonaCircuitScenery = ({
 
   const floodlightPositions: [number, number, number][] = useMemo(
     () => [
-      [-120, 0, 178],
-      [-40, 0, 178],
-      [40, 0, 178],
-      [120, 0, 178],
-      [284, 0, 0],
-      [130, 0, -150],
-      [-130, 0, -150],
-      [-284, 0, 0],
+      [-135, 0, 194],
+      [-45, 0, 208],
+      [45, 0, 208],
+      [135, 0, 194],
+      [298, 0, 0],
+      [135, 0, -152],
+      [-135, 0, -152],
+      [-298, 0, 0],
+    ],
+    []
+  );
+
+  // Curved Pit Wall & Pit Boxes following the inside arc of Daytona Infield Pit Road
+  const pitBoxes = useMemo(
+    () => [
+      { x: -72, z: 100.5, rot: -0.18 },
+      { x: -48, z: 103.5, rot: -0.12 },
+      { x: -24, z: 105.5, rot: -0.05 },
+      { x: 0, z: 106.2, rot: 0 },
+      { x: 24, z: 105.5, rot: 0.05 },
+      { x: 48, z: 103.5, rot: 0.12 },
+      { x: 72, z: 100.5, rot: 0.18 },
     ],
     []
   );
@@ -2585,7 +2912,12 @@ const DaytonaCircuitScenery = ({
         <meshStandardMaterial map={textures.turf} vertexColors roughness={0.93} metalness={0.0} />
       </mesh>
 
-      {/* Lake Lloyd (Sunlit Daytona Infield Lake) */}
+      {/* Smooth Spline-Aligned Outer Coastal Berm behind the SAFER Barrier */}
+      <mesh geometry={geometries.outerBerm} receiveShadow>
+        <meshStandardMaterial map={textures.turf} color="#4d7c38" roughness={0.93} metalness={0.0} />
+      </mesh>
+
+      {/* Lake Lloyd (Sunlit Daytona Infield Lake with Normal-Mapped Ripples) */}
       <mesh
         position={[DAYTONA_LAKE_CENTER.x, DAYTONA_LAKE_CENTER.y, DAYTONA_LAKE_CENTER.z]}
         rotation={[-Math.PI / 2, 0, 0]}
@@ -2593,39 +2925,59 @@ const DaytonaCircuitScenery = ({
         receiveShadow
       >
         <circleGeometry args={[58, 40]} />
-        <meshStandardMaterial color="#0284c7" roughness={0.12} metalness={0.58} envMapIntensity={1.3} />
+        <meshStandardMaterial
+          color="#0284c7"
+          normalMap={textures.waterNormal}
+          normalScale={WATER_NORMAL_SCALE}
+          roughness={0.11}
+          metalness={0.64}
+          envMapIntensity={1.38}
+        />
       </mesh>
 
-      {/* Banked 31° Tri-Oval Asphalt Ribbon */}
+      {/* Banked 31° Tri-Oval Asphalt Ribbon (PBR 3-Groove Rubbered Tarmac) */}
       <mesh geometry={geometries.asphalt} receiveShadow>
-        <meshStandardMaterial map={textures.asphalt} roughness={0.76} metalness={0.05} />
+        <meshStandardMaterial
+          map={textures.asphalt}
+          roughnessMap={textures.asphaltRoughness}
+          roughness={0.84}
+          metalness={0.06}
+        />
       </mesh>
 
-      {/* Watertight Flat Inner Apron */}
+      {/* Watertight Flat 5.5m Inner Apron */}
       <mesh geometry={geometries.innerApron} receiveShadow>
         <meshStandardMaterial map={textures.apron} roughness={0.82} metalness={0.04} />
       </mesh>
 
-      {/* Daytona Infield Pit Road */}
+      {/* Curved Daytona Infield Pit Road branching cleanly off Turn 4 into Turn 1 */}
       <mesh geometry={geometries.pitLane} receiveShadow>
         <meshStandardMaterial map={textures.pitAsphalt} roughness={0.8} metalness={0.04} />
       </mesh>
 
-      {/* Outer SAFER Barrier Wall & Red/White Top Safety Rail */}
+      {/* Outer SAFER Barrier Wall, Red/White Cap & Semi-Transparent Catch Fence */}
       <mesh geometry={geometries.outerBarrier} castShadow receiveShadow>
         <meshStandardMaterial color="#e2e8f0" roughness={0.5} metalness={0.25} />
       </mesh>
-      <mesh geometry={geometries.outerRail} castShadow>
+      <mesh geometry={geometries.outerRail}>
         <meshStandardMaterial color="#dc2626" roughness={0.45} metalness={0.3} />
       </mesh>
+      <mesh geometry={geometries.catchFence}>
+        <meshStandardMaterial
+          map={textures.catchFence}
+          transparent
+          alphaTest={0.25}
+          side={THREE.DoubleSide}
+          roughness={0.4}
+          metalness={0.7}
+        />
+      </mesh>
 
-      {/* Perimeter Catch Fence Steel Posts */}
-      {catchFencePosts.map((p, i) => (
-        <mesh key={`cfp-${i}`} position={[p.x, p.y + 1.2, p.z]} rotation={[0, p.angle, 0]}>
-          <boxGeometry args={[0.14, 2.4, 0.14]} />
-          <meshStandardMaterial color="#475569" metalness={0.8} roughness={0.35} />
-        </mesh>
-      ))}
+      {/* Instanced Perimeter Catch Fence Steel Posts (1 draw call) */}
+      <instancedMesh ref={fencePostRef} args={[undefined, undefined, fencePostCount]}>
+        <boxGeometry args={[0.14, 2.6, 0.14]} />
+        <meshStandardMaterial color="#475569" metalness={0.8} roughness={0.35} />
+      </instancedMesh>
 
       {/* Checkered Start/Finish Line flush with 18° Tri-Oval banking */}
       <group position={[startPose.x, startPose.y + 0.025, startPose.z]} rotation={[0, startPose.angle, 0]}>
@@ -2642,38 +2994,41 @@ const DaytonaCircuitScenery = ({
         </group>
       </group>
 
-      {/* Daytona Starter Gantry & Sloped Tri-Oval Starting Grid Markings */}
+      {/* Vertical Daytona Starter Gantry & Sloped Tri-Oval Starting Grid Markings */}
       <StartLightGantry lightsCount={lightsCount} isLightsOut={isLightsOut} trackStyle="daytona" />
       <StartingGridMarkings total={totalRacers} trackStyle="daytona" />
 
-      {/* Iconic Tri-Oval Infield Turf Emblem Patch & Daytona Painted Deck */}
-      <group position={[0, 0.03, 121]}>
-        <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-          <planeGeometry args={[86, 16]} />
-          <meshStandardMaterial color="#15803d" roughness={0.88} />
-        </mesh>
-        <mesh position={[0, 0.015, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[52, 4.2]} />
-          <meshStandardMaterial color="#facc15" roughness={0.55} polygonOffset polygonOffsetFactor={-2} />
-        </mesh>
-        <mesh position={[0, 0.02, -4.5]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[52, 1.4]} />
-          <meshStandardMaterial color="#dc2626" roughness={0.55} polygonOffset polygonOffsetFactor={-2} />
-        </mesh>
-      </group>
+      {/* Iconic Tri-Oval Infield Turf Emblem nestled cleanly between Apron & Pit Road */}
+      <mesh position={[0, 0.025, 127]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[46, 10.5]} />
+        <meshStandardMaterial
+          map={textures.turfEmblem}
+          roughness={0.84}
+          polygonOffset
+          polygonOffsetFactor={-1}
+        />
+      </mesh>
 
-      {/* Daytona Infield Pit Wall & Team Pit Boxes */}
-      <group position={[0, 0, 74]}>
-        <mesh position={[0, 0.65, 0]} castShadow receiveShadow>
-          <boxGeometry args={[176, 1.3, 0.65]} />
-          <meshStandardMaterial color="#cbd5e1" roughness={0.6} />
-        </mesh>
-        <mesh position={[0, 1.35, 0]}>
-          <boxGeometry args={[176, 0.14, 0.72]} />
-          <meshStandardMaterial color="#dc2626" roughness={0.45} />
-        </mesh>
-        {[-66, -44, -22, 0, 22, 44, 66].map((px, i) => (
-          <group key={`nascar-pit-${i}`} position={[px, 0.9, -2.5]}>
+      {/* Curved Daytona Infield Pit Wall & Team Pit Boxes */}
+      <group>
+        {[
+          { x: -58, z: 103.8, rot: -0.15, len: 58 },
+          { x: 0, z: 108.0, rot: 0, len: 62 },
+          { x: 58, z: 103.8, rot: 0.15, len: 58 },
+        ].map((seg, idx) => (
+          <group key={`pitwall-seg-${idx}`} position={[seg.x, 0, seg.z]} rotation={[0, seg.rot, 0]}>
+            <mesh position={[0, 0.65, 0]} castShadow receiveShadow>
+              <boxGeometry args={[seg.len, 1.3, 0.62]} />
+              <meshStandardMaterial color="#cbd5e1" roughness={0.6} />
+            </mesh>
+            <mesh position={[0, 1.35, 0]}>
+              <boxGeometry args={[seg.len, 0.14, 0.68]} />
+              <meshStandardMaterial color="#dc2626" roughness={0.45} />
+            </mesh>
+          </group>
+        ))}
+        {pitBoxes.map((pb, i) => (
+          <group key={`nascar-pit-${i}`} position={[pb.x, 0.9, pb.z - 2.6]} rotation={[0, pb.rot, 0]}>
             <mesh position={[0, 0.25, 0]} castShadow>
               <boxGeometry args={[6.4, 2.2, 2.4]} />
               <meshStandardMaterial color="#0f172a" roughness={0.65} />
@@ -2687,7 +3042,7 @@ const DaytonaCircuitScenery = ({
       </group>
 
       {/* Daytona NASCAR Scoring Pylon Tower (Infield beside Lake Lloyd) */}
-      <group position={[88, 0, 48]}>
+      <group position={[92, 0, 46]}>
         <mesh position={[0, 14, 0]} castShadow>
           <boxGeometry args={[3.6, 28, 3.6]} />
           <meshStandardMaterial color="#0f172a" metalness={0.65} roughness={0.3} />
@@ -2708,41 +3063,43 @@ const DaytonaCircuitScenery = ({
         </mesh>
       </group>
 
-      {/* Massive Daytona Tri-Oval Grandstand Stadium (World Center of Racing) */}
-      <group position={[0, 0, 198]}>
-        {/* Concrete Substructure */}
-        <mesh position={[0, 6.5, 6]} castShadow receiveShadow>
-          <boxGeometry args={[268, 13, 28]} />
-          <meshStandardMaterial color="#334155" roughness={0.88} />
-        </mesh>
-        {/* Multi-Tier NASCAR Seating Bowl facing Tri-Oval (-Z) */}
-        <mesh position={[0, 9.5, -5.5]} rotation={[-0.42, 0, 0]} castShadow receiveShadow>
-          <boxGeometry args={[262, 1.6, 18]} />
-          <meshStandardMaterial color="#0284c7" roughness={0.76} />
-        </mesh>
-        <mesh position={[0, 15.8, 3.5]} rotation={[-0.44, 0, 0]} castShadow receiveShadow>
-          <boxGeometry args={[262, 1.6, 17]} />
-          <meshStandardMaterial color="#ef4444" roughness={0.76} />
-        </mesh>
-        <mesh position={[0, 22.0, 12.2]} rotation={[-0.44, 0, 0]} castShadow receiveShadow>
-          <boxGeometry args={[262, 1.6, 14]} />
-          <meshStandardMaterial color="#eab308" roughness={0.76} />
-        </mesh>
-        {/* Upper Skybox Press & VIP Suites */}
-        <mesh position={[0, 27.6, 17.5]} castShadow>
-          <boxGeometry args={[184, 5.2, 9.5]} />
-          <meshPhysicalMaterial color="#0c4a6e" metalness={0.85} roughness={0.14} clearcoat={0.95} />
-        </mesh>
-        {/* Overhead Stadium Roof Canopy */}
-        <mesh position={[0, 31.2, 14.5]} rotation={[0.06, 0, 0]} castShadow>
-          <boxGeometry args={[268, 0.9, 20]} />
-          <meshStandardMaterial color="#f1f5f9" roughness={0.4} metalness={0.35} />
-        </mesh>
-        <mesh position={[0, 30.8, 4.4]}>
-          <boxGeometry args={[268, 1.1, 0.7]} />
-          <meshStandardMaterial color="#0369a1" roughness={0.4} />
-        </mesh>
-      </group>
+      {/* 3-Wing Curved Daytona Tri-Oval Grandstand Stadium (World Center of Racing) */}
+      {[
+        { x: 0, z: 192, rotY: 0, w: 146 },
+        { x: -124, z: 166, rotY: -0.28, w: 104 },
+        { x: 124, z: 166, rotY: 0.28, w: 104 },
+      ].map((wing, wIdx) => (
+        <group key={`daytona-wing-${wIdx}`} position={[wing.x, 0, wing.z]} rotation={[0, wing.rotY, 0]}>
+          <mesh position={[0, 6.5, 6]} castShadow receiveShadow>
+            <boxGeometry args={[wing.w, 13, 28]} />
+            <meshStandardMaterial color="#334155" roughness={0.88} />
+          </mesh>
+          <mesh position={[0, 9.5, -5.5]} rotation={[-0.42, 0, 0]} castShadow receiveShadow>
+            <boxGeometry args={[wing.w - 4, 1.5, 18]} />
+            <meshStandardMaterial map={textures.seatsBlue} roughness={0.76} />
+          </mesh>
+          <mesh position={[0, 15.8, 3.5]} rotation={[-0.44, 0, 0]} castShadow receiveShadow>
+            <boxGeometry args={[wing.w - 4, 1.5, 17]} />
+            <meshStandardMaterial map={textures.seatsRed} roughness={0.76} />
+          </mesh>
+          <mesh position={[0, 22.0, 12.2]} rotation={[-0.44, 0, 0]} castShadow receiveShadow>
+            <boxGeometry args={[wing.w - 4, 1.5, 14]} />
+            <meshStandardMaterial map={textures.seatsGold} roughness={0.76} />
+          </mesh>
+          <mesh position={[0, 27.6, 17.5]} castShadow>
+            <boxGeometry args={[wing.w * 0.78, 5.2, 9.5]} />
+            <meshPhysicalMaterial color="#0c4a6e" metalness={0.85} roughness={0.14} clearcoat={0.95} />
+          </mesh>
+          <mesh position={[0, 31.2, 14.5]} rotation={[0.06, 0, 0]} castShadow>
+            <boxGeometry args={[wing.w + 2, 0.9, 20]} />
+            <meshStandardMaterial color="#f1f5f9" roughness={0.4} metalness={0.35} />
+          </mesh>
+          <mesh position={[0, 30.8, 4.4]}>
+            <boxGeometry args={[wing.w + 2, 1.1, 0.7]} />
+            <meshStandardMaterial color="#0369a1" roughness={0.4} />
+          </mesh>
+        </group>
+      ))}
 
       {/* Stadium Floodlight Masts around the Oval */}
       {floodlightPositions.map(([fx, fy, fz], idx) => (
