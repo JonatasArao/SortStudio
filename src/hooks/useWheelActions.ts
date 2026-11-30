@@ -491,7 +491,7 @@ export const useWheelActions = () => {
     state.setSpinTimeoutRef(newSpinTimeout);
   }, [slices]);
 
-  const completeRaceDraw = useCallback((enableAutoReplay: boolean = true) => {
+  const completeRaceDraw = useCallback((enableAutoReplay: boolean = false) => {
     const currentState = useAppStore.getState();
     const pending = currentState.pendingRaceDraw;
     if (!pending) return;

@@ -520,7 +520,7 @@ const RaceScene = ({
 
   const simTimeRef = useRef(0);
   const timeScaleRef = useRef(1);
-  timeScaleRef.current = isPaused ? 0 : playbackSpeed;
+  timeScaleRef.current = isReplayActive ? (isPaused ? 0 : playbackSpeed) : 1;
 
   const [simData, setSimData] = useState<SimulatedCar[] | null>(null);
 
@@ -543,8 +543,8 @@ const RaceScene = ({
     winnerCrossTime + 2.4,
     Math.min(lastCrossTime + 0.65, winnerCrossTime + 3.2)
   );
-  const replayStart = Math.max(0, winnerCrossTime - 3.6);
-  const replayEnd = winnerCrossTime + 1.5;
+  const replayStart = Math.max(0, winnerCrossTime - 4.0);
+  const replayEnd = winnerCrossTime + 1.6;
   const replayDuration = Math.max(0.5, replayEnd - replayStart);
 
   const topThreePhotoFinish = useMemo<PhotoFinishEntry[]>(() => {
@@ -631,11 +631,11 @@ const RaceScene = ({
   // Authoritative simulation time-stepping inside 60fps R3F frame loop
   useFrame((state, delta) => {
     const dt = Math.min(0.05, delta);
-    const scale = isPaused ? 0 : playbackSpeed;
+    const scale = isReplayActive ? (isPaused ? 0 : playbackSpeed) : 1;
     timeScaleRef.current = scale;
 
     if (isSpinning && startPhase === 'racing') {
-      simTimeRef.current += dt * scale;
+      simTimeRef.current += dt;
       if (!hasCompletedHoldRef.current && pendingRaceDraw && simTimeRef.current >= finishHoldEndTime) {
         hasCompletedHoldRef.current = true;
         onFinishHoldComplete();
@@ -682,7 +682,7 @@ const RaceScene = ({
         const leaderProgress = leader && FINISH_LINE_DIST > 0 ? leader.totalDistance / FINISH_LINE_DIST : 0;
 
         if (startPhase === 'racing' && leader) {
-          if (leader.totalDistance >= FINISH_LINE_DIST) {
+          if (leader.totalDistance >= FINISH_LINE_DIST - 0.05) {
             const officialId = activeWinnerId || leader.id;
             const winSlice = slices.find((s) => s.item.id === officialId) || slices.find((s) => s.item.id === leader.id);
             const bannerKey = `crossed:${officialId}`;
@@ -959,8 +959,8 @@ export const RaceDisplay = () => {
   }, [isRaceReplayActive]);
 
   const handleFinishHoldComplete = useCallback(() => {
-    completeRaceDraw(glProbe.supported && !contextLost);
-  }, [completeRaceDraw, glProbe.supported, contextLost]);
+    completeRaceDraw(false);
+  }, [completeRaceDraw]);
 
   const handleReplayTimeUpdate = useCallback((progress: number, elapsedInClip: number, clipDuration: number) => {
     setReplayProgress(progress);

@@ -441,7 +441,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
         >
           {finishBanner.phase === 'crossed' ? (
             <div
-              className={`bg-[#0b0d13]/96 border rounded-lg overflow-hidden shadow-[0_16px_44px_rgba(0,0,0,0.78)] min-w-[270px] sm:min-w-[340px] ${
+              className={`bg-[#0b0d13]/96 border rounded-lg overflow-hidden shadow-[0_16px_44px_rgba(0,0,0,0.78)] min-w-[290px] sm:min-w-[365px] ${
                 isDaytona ? 'border-[#FACC15]/60' : 'border-amber-400/60'
               }`}
             >
@@ -497,13 +497,13 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                 )}
               </div>
 
-              {/* P2 & P3 Photo-Finish Comparison Strip */}
+              {/* P2 & P3 Photo-Finish Times & Gap Strip */}
               {finishBanner.topThree && finishBanner.topThree.length > 1 && (
                 <div className="px-3.5 py-1.5 bg-[#080a0f] border-t border-white/10 flex flex-col gap-1">
                   {finishBanner.topThree.slice(1, 3).map((entry) => (
                     <div
                       key={entry.id}
-                      className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums"
+                      className="flex items-center justify-between gap-3 text-[11px] font-mono tabular-nums"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <span className="text-slate-400 font-bold w-5 shrink-0">{entry.rank}º</span>
@@ -511,13 +511,18 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                           className="w-1.5 h-3 rounded-xs shrink-0"
                           style={{ backgroundColor: entry.color }}
                         />
-                        <span className="font-sans font-semibold text-slate-200 uppercase truncate max-w-[160px] sm:max-w-[210px]">
+                        <span className="font-sans font-semibold text-slate-200 uppercase truncate max-w-[140px] sm:max-w-[185px]">
                           {entry.name}
                         </span>
                       </div>
-                      <span className="text-slate-300 font-bold whitespace-nowrap shrink-0">
-                        +{entry.gapSeconds.toFixed(3)}s
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-slate-300 font-semibold whitespace-nowrap">
+                          {entry.finishTimeSeconds.toFixed(3)}s
+                        </span>
+                        <span className="text-emerald-400 font-bold whitespace-nowrap">
+                          +{entry.gapSeconds.toFixed(3)}s
+                        </span>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -808,52 +813,54 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                 </div>
               </div>
 
-              {/* Row 2: Slow-Motion / Pause Playback Controls + Broadcast Camera Director */}
-              <div className="px-3 py-1.5 bg-[#080a0f] flex items-center justify-between gap-3 overflow-x-auto no-scrollbar">
-                {/* Left: Pause & Slow-Motion Speed Selector */}
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={onTogglePause}
-                    className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
-                      isPaused
-                        ? 'bg-amber-500/20 text-amber-300 border-amber-400/50'
-                        : 'bg-white/6 hover:bg-white/12 text-slate-200 border-white/12'
-                    }`}
-                    title={isPaused ? t('race.resume', 'Continuar') : t('race.pause', 'Pausar')}
-                  >
-                    {isPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                    <span className="hidden sm:inline">
-                      {isPaused ? t('race.resume', 'Play') : t('race.pause', 'Pausar')}
-                    </span>
-                  </button>
+              {/* Row 2: Replay Slow-Motion/Pause Controls (Replay Only) + Broadcast Camera Director */}
+              <div
+                className={`px-3 py-1.5 bg-[#080a0f] flex items-center gap-3 overflow-x-auto no-scrollbar ${
+                  isReplayActive ? 'justify-between' : 'justify-between'
+                }`}
+              >
+                {isReplayActive ? (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={onTogglePause}
+                      className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                        isPaused
+                          ? 'bg-amber-500/20 text-amber-300 border-amber-400/50'
+                          : 'bg-white/6 hover:bg-white/12 text-slate-200 border-white/12'
+                      }`}
+                      title={isPaused ? t('race.resume', 'Continuar') : t('race.pause', 'Pausar')}
+                    >
+                      {isPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                      <span className="hidden sm:inline">
+                        {isPaused ? t('race.resume', 'Play') : t('race.pause', 'Pausar')}
+                      </span>
+                    </button>
 
-                  <div className="flex items-center gap-0.5 bg-[#121622] p-0.5 rounded-md border border-white/10">
-                    {SPEED_OPTIONS.map((spd) => {
-                      const active = playbackSpeed === spd;
-                      return (
-                        <button
-                          key={spd}
-                          type="button"
-                          onClick={() => onChangePlaybackSpeed(spd)}
-                          className={`px-2 py-1 rounded-xs text-[11px] font-mono tabular-nums font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                            active
-                              ? isDaytona
-                                ? 'bg-[#FACC15] text-slate-950'
-                                : 'bg-[#E10600] text-white'
-                              : 'text-slate-400 hover:text-white'
-                          }`}
-                        >
-                          {spd}x
-                        </button>
-                      );
-                    })}
+                    <div className="flex items-center gap-0.5 bg-[#121622] p-0.5 rounded-md border border-white/10">
+                      {SPEED_OPTIONS.map((spd) => {
+                        const active = playbackSpeed === spd;
+                        return (
+                          <button
+                            key={spd}
+                            type="button"
+                            onClick={() => onChangePlaybackSpeed(spd)}
+                            className={`px-2 py-1 rounded-xs text-[11px] font-mono tabular-nums font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                              active
+                                ? isDaytona
+                                  ? 'bg-[#FACC15] text-slate-950'
+                                  : 'bg-[#E10600] text-white'
+                                : 'text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {spd}x
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-
-                {/* Right: Broadcast Camera Selector */}
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <div className="hidden lg:flex items-center gap-1.5 text-[11px] text-slate-400 shrink-0 pr-1">
+                ) : (
+                  <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-slate-400 shrink-0">
                     <Video className={`w-3.5 h-3.5 shrink-0 ${isDaytona ? 'text-[#FACC15]' : 'text-[#E10600]'}`} />
                     <span className="font-mono font-bold uppercase tracking-wider text-[10px] whitespace-nowrap">
                       {manualCamera === 'auto'
@@ -861,6 +868,20 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                         : t('race.cam_manual', 'Manual')}
                     </span>
                   </div>
+                )}
+
+                {/* Right: Broadcast Camera Selector */}
+                <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                  {isReplayActive && (
+                    <div className="hidden lg:flex items-center gap-1.5 text-[11px] text-slate-400 shrink-0 pr-1">
+                      <Video className={`w-3.5 h-3.5 shrink-0 ${isDaytona ? 'text-[#FACC15]' : 'text-[#E10600]'}`} />
+                      <span className="font-mono font-bold uppercase tracking-wider text-[10px] whitespace-nowrap">
+                        {manualCamera === 'auto'
+                          ? activeAngle.toUpperCase()
+                          : t('race.cam_manual', 'Manual')}
+                      </span>
+                    </div>
+                  )}
 
                   <div className="flex items-center gap-1 shrink-0">
                     {cameraOptions.map((cam) => {

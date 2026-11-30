@@ -159,19 +159,27 @@ export const RaceCameraAndAudio = ({
         const totalRaceDist = TOTAL_LAPS * perimeter;
         const leaderDist = sortedCars[0]?.totalDistance || 0;
         const leaderProgress = leaderDist / totalRaceDist;
-        const isFinalApproach = !isReplayActive && manualCamera === 'auto' && leaderProgress >= 0.87 && leaderProgress < 0.945;
-        const isFinishLineShot = !isReplayActive && manualCamera === 'auto' && leaderProgress >= 0.945;
+        const leaderDistToFinish = totalRaceDist - leaderDist;
+        // Only switch to the elevated Finish/Photo-Finish camera once cars clear the final corner (Junção / Turn 4)
+        // and have an unobstructed line-of-sight up the final straight.
+        const photoFinishVisibleDist = isDaytona ? 195 : 158;
+        const areCarsVisibleFromLine = leaderDistToFinish <= photoFinishVisibleDist;
+        const isFinalApproach =
+          !isReplayActive &&
+          manualCamera === 'auto' &&
+          !areCarsVisibleFromLine &&
+          leaderDistToFinish <= (isDaytona ? 340 : 380);
+        const isFinishLineShot = !isReplayActive && manualCamera === 'auto' && areCarsVisibleFromLine;
 
         if (!hasInitializedLaunchCutRef.current && (startPhase === 'racing' || isReplayActive)) {
           hasInitializedLaunchCutRef.current = true;
           lastSwitchTimeRef.current = simElapsed;
           nextCutIntervalRef.current = 3.0;
           if (manualCamera === 'auto') {
-            const initAngle: ActiveBroadcastAngle = isReplayActive ? 'photofinish' : 'action';
-            activeAngleRef.current = initAngle;
             activeDriverIdRef.current = expectedWinnerId || sortedCars[0]?.id || null;
+            const initAngle: ActiveBroadcastAngle =
+              isReplayActive && areCarsVisibleFromLine ? 'photofinish' : 'action';
             recentAnglesRef.current = [initAngle];
-            onBroadcastStateChange(initAngle, focusedDriverId || activeDriverIdRef.current);
           }
         }
 
@@ -179,7 +187,7 @@ export const RaceCameraAndAudio = ({
         if (manualCamera !== 'auto') {
           chosenAngle = manualCamera;
         } else if (isReplayActive) {
-          chosenAngle = 'photofinish';
+          chosenAngle = areCarsVisibleFromLine ? 'photofinish' : 'action';
           const officialWinnerCar =
             (expectedWinnerId ? sortedCars.find((c) => c.id === expectedWinnerId) : undefined) || sortedCars[0];
           if (!focusedDriverId && officialWinnerCar) {
@@ -188,7 +196,7 @@ export const RaceCameraAndAudio = ({
         } else if (isFinishLineShot) {
           chosenAngle = 'finish';
           const officialWinnerCar =
-            (expectedWinnerId && leaderProgress >= 0.96
+            (expectedWinnerId && leaderDistToFinish <= 100
               ? sortedCars.find((c) => c.id === expectedWinnerId)
               : undefined) || sortedCars[0];
           if (!focusedDriverId && officialWinnerCar) {
@@ -353,44 +361,53 @@ export const RaceCameraAndAudio = ({
         const slopeSin = Math.sin(targetCar.pitchAngle || 0);
 
         switch (chosenAngle) {
-          case 'photofinish': {
-            // Crisp Photo-Finish line camera capturing nose-to-nose separation right across the checkered line
-            const fp = getCircuitPosition(0, 0, trackStyle);
-            const sideDist = isDaytona ? 14.5 : 11.4;
-            _desiredCamPos.set(
-              fp.x + fp.tx * 9.5 - fp.nx * sideDist,
-              fp.y + 2.5,
-              fp.z + fp.tz * 9.5 - fp.nz * sideDist
-            );
-            const pastLine = targetCar.totalDistance >= totalRaceDist;
-            const targetPointDist = pastLine ? 0 : 0.3;
-            _desiredLookAt.set(
-              THREE.MathUtils.lerp(targetCar.x, fp.x - fp.tx * 2.5, targetPointDist),
-              targetCar.y + 0.9,
-              THREE.MathUtils.lerp(targetCar.z, fp.z - fp.tz * 2.5, targetPointDist)
-            );
-            targetFov.current = 34;
-            dampRate = 12;
-            lookDamp = 16;
-            break;
-          }
+          case 'photofinish':
           case 'finish': {
-            // Broadcast camera at the checkered finish line locking onto the winner as they cross and pull clear
+            // Elevated unobstructed broadcast camera positioned ahead of the checkered line inside the track corridor:
+            // stays above all barriers/slopes and cleanly below the 6.67m gantry pod so climbing cars are never occluded.
             const fp = getCircuitPosition(0, 0, trackStyle);
-            const sideDist = isDaytona ? 14.0 : 11.0;
+            const isPhoto = chosenAngle === 'photofinish';
+            const distToLine = totalRaceDist - targetCar.totalDistance;
+            const pastLine = distToLine <= 0;
+            const approachNorm = THREE.MathUtils.clamp(distToLine / (isDaytona ? 195 : 158), 0, 1);
+
+            const aheadOffset = pastLine
+              ? THREE.MathUtils.lerp(isDaytona ? 23.5 : 18.0, isDaytona ? 29.0 : 23.0, THREE.MathUtils.clamp(-distToLine / 45, 0, 1))
+              : isDaytona
+              ? 23.5
+              : 18.0;
+            const lateralOffset = isDaytona ? -2.2 : -4.8;
+            const camHeight = isDaytona ? 6.1 : 6.15;
+
             _desiredCamPos.set(
-              fp.x + fp.tx * 24 - fp.nx * sideDist,
-              fp.y + 3.9,
-              fp.z + fp.tz * 24 - fp.nz * sideDist
+              fp.x + fp.tx * aheadOffset + fp.nx * lateralOffset,
+              fp.y + camHeight,
+              fp.z + fp.tz * aheadOffset + fp.nz * lateralOffset
             );
-            const pastLine = targetCar.totalDistance >= totalRaceDist;
-            const lookX = pastLine ? targetCar.x + dx * 2 : THREE.MathUtils.lerp(targetCar.x, fp.x - fp.tx * 6, 0.2);
-            const lookY = pastLine ? targetCar.y + 0.95 : THREE.MathUtils.lerp(targetCar.y + 0.95, fp.y + 0.9, 0.2);
-            const lookZ = pastLine ? targetCar.z + dz * 2 : THREE.MathUtils.lerp(targetCar.z, fp.z - fp.tz * 6, 0.2);
-            _desiredLookAt.set(lookX, lookY, lookZ);
-            targetFov.current = pastLine ? 35 : 38;
-            dampRate = 11;
-            lookDamp = 16;
+
+            // Frame both P1 & P2 together when racing close up the final hill/straight
+            const secondCar = sortedCars[1];
+            const packWeighted =
+              secondCar && Math.abs(targetCar.totalDistance - secondCar.totalDistance) < 28 && targetCar.id === sortedCars[0]?.id;
+            const focusX = packWeighted ? THREE.MathUtils.lerp(targetCar.x, secondCar.x, 0.28) : targetCar.x;
+            const focusY = packWeighted ? THREE.MathUtils.lerp(targetCar.y, secondCar.y, 0.28) : targetCar.y;
+            const focusZ = packWeighted ? THREE.MathUtils.lerp(targetCar.z, secondCar.z, 0.28) : targetCar.z;
+
+            // Near the checkered line, bias slightly toward the finish strip so nose-to-line alignment is unmistakable
+            const lineBias = !pastLine && distToLine < 26 ? THREE.MathUtils.clamp(1 - distToLine / 26, 0, 1) * 0.28 : 0;
+            _desiredLookAt.set(
+              THREE.MathUtils.lerp(focusX + (pastLine ? dx * 1.8 : 0), fp.x, lineBias),
+              THREE.MathUtils.lerp(focusY + 0.85, fp.y + 0.75, lineBias),
+              THREE.MathUtils.lerp(focusZ + (pastLine ? dz * 1.8 : 0), fp.z, lineBias)
+            );
+
+            const baseNearFov = isPhoto ? 33 : 35;
+            const teleFov = isPhoto ? 20.5 : 22.0;
+            targetFov.current = pastLine
+              ? baseNearFov + 1.5
+              : THREE.MathUtils.lerp(baseNearFov, teleFov, Math.pow(approachNorm, 0.72));
+            dampRate = 12;
+            lookDamp = 18;
             break;
           }
           case 'trackside': {
@@ -477,9 +494,17 @@ export const RaceCameraAndAudio = ({
           }
         }
 
-        if (isAngleCut || currentCamPos.current.distanceTo(_desiredCamPos) > 45 || timeScale === 0) {
+        if (
+          isAngleCut ||
+          currentCamPos.current.distanceTo(_desiredCamPos) > 45 ||
+          (timeScale === 0 && currentCamPos.current.distanceTo(_desiredCamPos) > 0.6)
+        ) {
           currentCamPos.current.copy(_desiredCamPos);
           currentLookAt.current.copy(_desiredLookAt);
+          if (isAngleCut && persCam.fov !== undefined) {
+            persCam.fov = targetFov.current;
+            persCam.updateProjectionMatrix();
+          }
         } else {
           currentCamPos.current.x = THREE.MathUtils.damp(currentCamPos.current.x, _desiredCamPos.x, dampRate, dt);
           currentCamPos.current.y = THREE.MathUtils.damp(currentCamPos.current.y, _desiredCamPos.y, dampRate, dt);

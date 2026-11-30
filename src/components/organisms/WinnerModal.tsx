@@ -120,6 +120,26 @@ export const WinnerModal = () => {
             </button>
           </div>
 
+          {racePodium.length > 1 && (
+            <div className="flex items-center gap-3 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs font-mono tabular-nums overflow-hidden">
+              {racePodium.slice(1, 3).map((entry) => (
+                <div key={entry.id} className="flex items-center gap-1.5 min-w-0 flex-1">
+                  <span className="text-slate-400 font-bold shrink-0">{entry.rank}º</span>
+                  <span
+                    className="w-1.5 h-3.5 rounded-xs shrink-0"
+                    style={{ backgroundColor: entry.color }}
+                  />
+                  <span className="font-sans font-semibold text-slate-200 truncate">
+                    {entry.text}
+                  </span>
+                  <span className="text-slate-400 shrink-0 ml-auto">
+                    +{entry.gapSeconds.toFixed(2)}s
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
           <div className="flex flex-row gap-2">
             {canReplay && (
               <Button
@@ -132,7 +152,7 @@ export const WinnerModal = () => {
                 className="bg-white/8 hover:bg-white/14 text-sky-300 border-sky-400/30 hover:border-sky-400/60 flex items-center gap-1.5 whitespace-nowrap shrink-0"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>{t('race.replay_btn', 'Replay')}</span>
+                <span>{t('race.replay_btn', 'Ver Replay')}</span>
               </Button>
             )}
             <Button
