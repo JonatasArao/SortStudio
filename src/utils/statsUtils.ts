@@ -59,14 +59,6 @@ export function getParticipantStats(
   const refTime = referenceTimestamp !== undefined ? referenceTimestamp : now;
   const todayStart = new Date(refTime).setHours(0, 0, 0, 0);
 
-  let firstGlobalDrawTimestamp: number | null = null;
-  if (results.length > 0) {
-    firstGlobalDrawTimestamp = results.reduce((min, r) => {
-      if (r.timestamp && r.timestamp < min) return r.timestamp;
-      return min;
-    }, results[0].timestamp || now);
-  }
-
   const map = new Map<
     string,
     {
@@ -142,8 +134,6 @@ export function getParticipantStats(
     }
   });
 
-  const totalDraws = results.length;
-
   const rawStats = isSeasonFinished
     ? Array.from(map.values()).filter((stat) => stat.winsCount > 0)
     : Array.from(map.values());
@@ -173,39 +163,17 @@ export function getParticipantStats(
       }
       drawsWithoutWin = count;
     } else {
-      drawsWithoutWin = totalDraws;
-      if (firstGlobalDrawTimestamp !== null) {
-        const firstDayStart = new Date(firstGlobalDrawTimestamp).setHours(0, 0, 0, 0);
-        const diffTime = todayStart - firstDayStart;
-        daysWithoutWin = Math.max(
-          0,
-          Math.floor(diffTime / (1000 * 60 * 60 * 24)),
-        );
-      } else {
-        daysWithoutWin = 0;
-      }
+      // Participants with 0 wins do not have a dry spell yet
+      drawsWithoutWin = 0;
+      daysWithoutWin = 0;
     }
 
     const sortedWins = stat.winTimestamps.sort((a, b) => b - a);
-    let maxDaysWithoutWin = daysWithoutWin;
+    let maxDaysWithoutWin = stat.hasWon ? daysWithoutWin : 0;
 
     let sumDaysBetweenWins = 0;
 
-    if (stat.hasWon && sortedWins.length > 0) {
-      const baseTimestamp = firstGlobalDrawTimestamp;
-      if (baseTimestamp !== null) {
-        const firstWinDayStart = new Date(
-          sortedWins[sortedWins.length - 1],
-        ).setHours(0, 0, 0, 0);
-        const baseDayStart = new Date(baseTimestamp).setHours(0, 0, 0, 0);
-        const gapStart = Math.max(
-          0,
-          Math.floor((firstWinDayStart - baseDayStart) / 86400000),
-        );
-        maxDaysWithoutWin = Math.max(maxDaysWithoutWin, gapStart);
-        sumDaysBetweenWins += gapStart;
-      }
-
+    if (stat.hasWon && sortedWins.length > 1) {
       for (let i = 0; i < sortedWins.length - 1; i++) {
         const win1DayStart = new Date(sortedWins[i]).setHours(0, 0, 0, 0);
         const win2DayStart = new Date(sortedWins[i + 1]).setHours(0, 0, 0, 0);
@@ -219,12 +187,12 @@ export function getParticipantStats(
     }
 
     let avgDaysBetweenWins: number | null = null;
-    if (stat.winsCount > 0) {
+    if (stat.hasWon && sortedWins.length > 1) {
       avgDaysBetweenWins =
-        Math.round((sumDaysBetweenWins / stat.winsCount) * 10) / 10;
+        Math.round((sumDaysBetweenWins / (sortedWins.length - 1)) * 10) / 10;
     }
 
-    let maxDrawsWithoutWin = drawsWithoutWin;
+    let maxDrawsWithoutWin = stat.hasWon ? drawsWithoutWin : 0;
     let luckiestDayOfWeek: number | null = null;
     let winRate = 0;
 
@@ -247,28 +215,31 @@ export function getParticipantStats(
 
     let drawsSinceSeen = 0;
     let currentDrawsGap = 0;
-    
+    let hasSeenFirstWin = false;
+
     // results is newest first
     for (let i = results.length - 1; i >= 0; i--) {
       const r = results[i];
       const ts = r.timestamp || now;
       if (stat.firstSeenTimestamp !== null && ts >= stat.firstSeenTimestamp) {
         drawsSinceSeen++;
-        const isWin =
-          r.text.trim().toLowerCase() === stat.displayName.toLowerCase() &&
-          (r.type === "winner" || r.type === "grand_winner" || !r.type);
-        
-        if (isWin) {
-          if (currentDrawsGap > maxDrawsWithoutWin) {
-            maxDrawsWithoutWin = currentDrawsGap;
-          }
-          currentDrawsGap = 0;
-        } else {
-          currentDrawsGap++;
+      }
+
+      const isWin =
+        r.text.trim().toLowerCase() === stat.displayName.toLowerCase() &&
+        (r.type === "winner" || r.type === "grand_winner" || !r.type);
+
+      if (isWin) {
+        if (hasSeenFirstWin && currentDrawsGap > maxDrawsWithoutWin) {
+          maxDrawsWithoutWin = currentDrawsGap;
         }
+        hasSeenFirstWin = true;
+        currentDrawsGap = 0;
+      } else if (hasSeenFirstWin) {
+        currentDrawsGap++;
       }
     }
-    if (currentDrawsGap > maxDrawsWithoutWin) {
+    if (hasSeenFirstWin && currentDrawsGap > maxDrawsWithoutWin) {
       maxDrawsWithoutWin = currentDrawsGap;
     }
     

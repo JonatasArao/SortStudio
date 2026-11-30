@@ -126,19 +126,19 @@ const RankingItem = ({ st, index, t, i18n, isSeasonActive, isLeader }: { st: Par
         <div className="px-3.5 pb-3.5 pt-3 border-t border-[var(--studio-border)] bg-[var(--studio-surface-elevated)]">
           <div className="flex flex-col gap-3">
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {isSeasonActive && st.drawsWithoutWin > 0 && (
+              {isSeasonActive && st.hasWon && st.drawsWithoutWin > 0 && (
                 <div className="bg-[var(--studio-card)] border border-[var(--studio-border)] rounded-lg p-2.5 flex flex-col justify-center">
                   <span className="text-[10px] text-[var(--studio-text-muted)] uppercase tracking-wider font-semibold mb-0.5">Jejum Atual (Sorteios)</span>
                   <span className="text-sm text-[var(--studio-text)] font-mono tabular-nums font-medium">{st.drawsWithoutWin} {t('resultsModal.drySpell.drawsCount', { count: st.drawsWithoutWin }).split(' ')[1] || 'vezes'}</span>
                 </div>
               )}
-              {isSeasonActive && st.maxDaysWithoutWin !== undefined && st.maxDaysWithoutWin > 0 && (
+              {isSeasonActive && st.hasWon && st.maxDaysWithoutWin !== undefined && st.maxDaysWithoutWin > 0 && (
                 <div className="bg-[var(--studio-card)] border border-[var(--studio-border)] rounded-lg p-2.5 flex flex-col justify-center">
                   <span className="text-[10px] text-[var(--studio-text-muted)] uppercase tracking-wider font-semibold mb-0.5">Jejum Recorde (Dias)</span>
                   <span className="text-sm text-[var(--studio-text)] font-mono tabular-nums font-medium">{st.maxDaysWithoutWin} {t('resultsModal.drySpell.daysWithoutWin', { count: st.maxDaysWithoutWin }).split(' ')[1] || 'dias'}</span>
                 </div>
               )}
-              {isSeasonActive && st.maxDrawsWithoutWin !== undefined && st.maxDrawsWithoutWin > 0 && (
+              {isSeasonActive && st.hasWon && st.maxDrawsWithoutWin !== undefined && st.maxDrawsWithoutWin > 0 && (
                 <div className="bg-[var(--studio-card)] border border-[var(--studio-border)] rounded-lg p-2.5 flex flex-col justify-center">
                   <span className="text-[10px] text-[var(--studio-text-muted)] uppercase tracking-wider font-semibold mb-0.5">Jejum Recorde (Sorteios)</span>
                   <span className="text-sm text-[var(--studio-text)] font-mono tabular-nums font-medium">{st.maxDrawsWithoutWin} {t('resultsModal.drySpell.drawsCount', { count: st.maxDrawsWithoutWin }).split(' ')[1] || 'vezes'}</span>
@@ -334,16 +334,22 @@ export const ResultsModal = () => {
         refTimestamp = s.endDate;
       }
     }
-    return getParticipantStats(items, filteredResults, refTimestamp, isSeasonFinished);
+    return getParticipantStats(items, filteredResults, refTimestamp, isSeasonFinished)
+      .sort(compareParticipantsByWins);
   }, [items, filteredResults, selectedSeasonId, seasons, isSeasonFinished]);
 
   const longestDrySpellParticipant = useMemo(() => {
-    let list = [...allParticipantStats];
+    let list = allParticipantStats.filter(p => p.hasWon && p.winsCount > 0);
     if (!isSeasonFinished && drySpellOnlyOnWheel) {
       list = list.filter(p => p.isOnWheel);
     }
     if (list.length === 0) return null;
-    return list.sort((a, b) => b.daysWithoutWin - a.daysWithoutWin)[0];
+    return [...list].sort((a, b) => {
+      if (b.daysWithoutWin !== a.daysWithoutWin) {
+        return b.daysWithoutWin - a.daysWithoutWin;
+      }
+      return b.drawsWithoutWin - a.drawsWithoutWin;
+    })[0];
   }, [allParticipantStats, drySpellOnlyOnWheel, isSeasonFinished]);
 
   const averageDrySpell = useMemo(() => {
@@ -381,6 +387,15 @@ export const ResultsModal = () => {
       if (drySpellSort === 'wins') {
         const res = compareParticipantsByWins(a, b);
         return drySpellOrder === 'desc' ? res : -res;
+      }
+
+      if (drySpellSort === 'current_spell' || drySpellSort === 'record_spell') {
+        if (a.hasWon !== b.hasWon) {
+          return a.hasWon ? -1 : 1;
+        }
+        if (!a.hasWon && !b.hasWon) {
+          return a.name.localeCompare(b.name);
+        }
       }
 
       let comp = 0;

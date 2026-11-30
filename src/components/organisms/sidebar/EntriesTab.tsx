@@ -102,9 +102,21 @@ export const EntriesTab = () => {
         let valB: any = nameB;
 
         if (sortCriteria === 'current_spell') {
+          if ((statA?.hasWon ?? false) !== (statB?.hasWon ?? false)) {
+            return statA?.hasWon ? -1 : 1;
+          }
+          if (!statA?.hasWon && !statB?.hasWon) {
+            return nameA.localeCompare(nameB);
+          }
           valA = statA ? statA.daysWithoutWin : 0;
           valB = statB ? statB.daysWithoutWin : 0;
         } else if (sortCriteria === 'record_spell') {
+          if ((statA?.hasWon ?? false) !== (statB?.hasWon ?? false)) {
+            return statA?.hasWon ? -1 : 1;
+          }
+          if (!statA?.hasWon && !statB?.hasWon) {
+            return nameA.localeCompare(nameB);
+          }
           valA = statA ? statA.maxDaysWithoutWin : 0;
           valB = statB ? statB.maxDaysWithoutWin : 0;
         }
