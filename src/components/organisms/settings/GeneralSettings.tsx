@@ -300,21 +300,21 @@ export const GeneralSettings = () => {
                 <span>{t('settings.general.raceTrackStyle', 'Personalização do Modo Corrida')}</span>
               </label>
               <p className="text-xs text-[var(--studio-text-muted)] mt-1">
-                {t('settings.general.raceTrackStyleDesc', 'Escolha o autódromo e o estilo dos carros quando o modo Corrida estiver ativo.')}
+                {t('settings.general.raceTrackStyleDesc', 'Escolha a categoria de pista e o tipo de carro quando o modo Corrida estiver ativo.')}
               </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {[
                 {
                   id: 'interlagos' as const,
-                  title: t('settings.general.raceTrackInterlagos', 'Interlagos · Fórmula 1'),
+                  title: t('settings.general.raceTrackInterlagos', 'Circuito Misto · Monoposto'),
                   desc: t('settings.general.raceTrackInterlagosDesc', 'Circuito misto com elevações 3D, boxes e zonas de DRS.'),
                   icon: Flag,
                 },
                 {
                   id: 'daytona' as const,
-                  title: t('settings.general.raceTrackDaytona', 'Daytona Oval · NASCAR'),
-                  desc: t('settings.general.raceTrackDaytonaDesc', 'Tri-oval a 31°, Stock Cars com aerofólio e vácuo intenso.'),
+                  title: t('settings.general.raceTrackDaytona', 'Super Oval · Stock Car'),
+                  desc: t('settings.general.raceTrackDaytonaDesc', 'Tri-oval a 31°, Stock Cars com aerofólio traseiro e vácuo intenso.'),
                   icon: Gauge,
                 },
               ].map((option) => {

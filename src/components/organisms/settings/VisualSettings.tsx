@@ -235,14 +235,14 @@ export const VisualSettings: React.FC = () => {
                   {[
                     {
                       id: 'interlagos' as const,
-                      title: t('settings.general.raceTrackInterlagos', 'Interlagos · Fórmula 1'),
+                      title: t('settings.general.raceTrackInterlagos', 'Circuito Misto · Monoposto'),
                       desc: t('settings.general.raceTrackInterlagosDesc', 'Circuito misto com elevações 3D, boxes e zonas de DRS.'),
                       icon: Flag,
                     },
                     {
                       id: 'daytona' as const,
-                      title: t('settings.general.raceTrackDaytona', 'Daytona Oval · NASCAR'),
-                      desc: t('settings.general.raceTrackDaytonaDesc', 'Tri-oval a 31°, Stock Cars com aerofólio e vácuo intenso.'),
+                      title: t('settings.general.raceTrackDaytona', 'Super Oval · Stock Car'),
+                      desc: t('settings.general.raceTrackDaytonaDesc', 'Tri-oval a 31°, Stock Cars com aerofólio traseiro e vácuo intenso.'),
                       icon: Gauge,
                     },
                   ].map((option) => {

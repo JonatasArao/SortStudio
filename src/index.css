@@ -23,6 +23,8 @@
   --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-broadcast-primary: "Titillium Web", "Barlow Condensed", system-ui, sans-serif;
+  --font-broadcast-condensed: "Barlow Condensed", "Titillium Web", system-ui, sans-serif;
 }
 
 [data-density="compact"] {
@@ -58,6 +60,37 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Unified Motorsport TV Broadcast Graphics Utilities */
+.font-race {
+  font-family: var(--font-broadcast-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.font-race-condensed {
+  font-family: var(--font-broadcast-condensed);
+  font-variant-numeric: tabular-nums;
+}
+
+.race-chamfer {
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
+}
+
+.race-chamfer-sm {
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+}
+
+.race-tag-skew {
+  clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+}
+
+.race-carbon-surface {
+  background: linear-gradient(180deg, rgba(25, 25, 36, 0.96) 0%, rgba(15, 16, 24, 0.97) 100%);
+}
+
+.race-metal-surface {
+  background: linear-gradient(180deg, rgba(30, 34, 46, 0.97) 0%, rgba(16, 19, 28, 0.97) 100%);
 }
 
 /* Scrollbar utilities */

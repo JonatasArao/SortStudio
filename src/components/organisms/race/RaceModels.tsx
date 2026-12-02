@@ -1,9 +1,14 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Billboard, Text } from '@react-three/drei';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { RaceTrackStyle } from '../../../types';
+import {
+  CC0DaytonaSceneryProps,
+  CC0InterlagosSceneryProps,
+  ModelErrorBoundary,
+} from './RaceGLBModels';
 import {
   TRACK_HALF_WIDTH,
   TRACK_WIDTH,
@@ -405,48 +410,6 @@ function createWaterNormalMap(maxAnisotropy: number) {
   return tex;
 }
 
-function createGrandstandSeatsTexture(
-  maxAnisotropy: number,
-  baseHex: string,
-  accentHex: string
-) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = baseHex;
-    ctx.fillRect(0, 0, 512, 256);
-
-    // Tiered seat rows
-    for (let row = 0; row < 24; row++) {
-      const y = row * (256 / 24);
-      ctx.fillStyle = row % 2 === 0 ? 'rgba(0,0,0,0.18)' : 'rgba(255,255,255,0.08)';
-      ctx.fillRect(0, y, 512, 3);
-    }
-
-    // Spectator crowd color speckles
-    const crowdPalette = ['#f8fafc', accentHex, '#ef4444', '#facc15', '#38bdf8', '#1e293b'];
-    for (let i = 0; i < 1900; i++) {
-      const x = (i * 97) % 512;
-      const y = ((i * 53) % 24) * (256 / 24) + 3;
-      ctx.fillStyle = crowdPalette[i % crowdPalette.length];
-      ctx.fillRect(x, y, 4, 5);
-    }
-
-    // Concrete vertical access aisles
-    ctx.fillStyle = 'rgba(203, 213, 225, 0.88)';
-    for (let x = 48; x < 512; x += 96) {
-      ctx.fillRect(x, 0, 7, 256);
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.anisotropy = maxAnisotropy;
-  return tex;
-}
 
 function createCatchFenceTexture(maxAnisotropy: number) {
   const canvas = document.createElement('canvas');
@@ -483,7 +446,7 @@ function createCatchFenceTexture(maxAnisotropy: number) {
   return tex;
 }
 
-function createDaytonaTurfEmblemTexture(maxAnisotropy: number) {
+function createSuperOvalTurfEmblemTexture(maxAnisotropy: number) {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 256;
@@ -498,7 +461,7 @@ function createDaytonaTurfEmblemTexture(maxAnisotropy: number) {
       ctx.fillRect(x, 0, 32, 256);
     }
 
-    // Signature Daytona yellow/red/blue speedway accent ribbons
+    // Neutral competition yellow/red/slate speedway accent ribbons
     ctx.fillStyle = '#facc15';
     ctx.fillRect(44, 20, 936, 22);
     ctx.fillStyle = '#dc2626';
@@ -506,23 +469,129 @@ function createDaytonaTurfEmblemTexture(maxAnisotropy: number) {
     ctx.fillStyle = '#0369a1';
     ctx.fillRect(44, 194, 936, 16);
 
-    // Bold painted white "DAYTONA" stadium turf typography
+    // Bold painted white "SUPER OVAL" stadium turf typography
     ctx.save();
     ctx.translate(512, 134);
     ctx.transform(1, 0, -0.18, 1, 0, 0);
-    ctx.font = '900 124px system-ui, -apple-system, sans-serif';
+    ctx.font = '900 110px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 10;
     ctx.strokeStyle = '#0f172a';
-    ctx.strokeText('DAYTONA', 0, 0);
+    ctx.strokeText('SUPER OVAL', 0, 0);
     ctx.fillStyle = '#f8fafc';
-    ctx.fillText('DAYTONA', 0, 0);
+    ctx.fillText('SUPER OVAL', 0, 0);
     ctx.restore();
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createRacingWheelTexture(ringColor: string, spokeCount: number, isStock: boolean) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const cx = 128;
+    const cy = 128;
+    // Matte rubber sidewall base
+    ctx.fillStyle = '#14171d';
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Subtle concentric sidewall contour
+    ctx.strokeStyle = '#20242d';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 114, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Compound / sidewall stripe ring
+    ctx.strokeStyle = ringColor;
+    ctx.lineWidth = isStock ? 7 : 6;
+    ctx.beginPath();
+    if (isStock) {
+      ctx.setLineDash([34, 16]);
+      ctx.arc(cx, cy, 102, 0, Math.PI * 2);
+    } else {
+      ctx.setLineDash([74, 16]);
+      ctx.arc(cx, cy, 98, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Recessed brake rotor/rim well
+    ctx.fillStyle = '#090b10';
+    ctx.beginPath();
+    ctx.arc(cx, cy, isStock ? 82 : 76, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rim lip
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, isStock ? 80 : 74, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Alloy spokes (so wheel spin reads sharply in motion)
+    ctx.strokeStyle = isStock ? '#e2e8f0' : '#94a3b8';
+    ctx.lineWidth = isStock ? 8 : 6;
+    ctx.lineCap = 'round';
+    for (let s = 0; s < spokeCount; s++) {
+      const a = (s / spokeCount) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * 18, cy + Math.sin(a) * 18);
+      ctx.lineTo(cx + Math.cos(a) * (isStock ? 76 : 70), cy + Math.sin(a) * (isStock ? 76 : 70));
+      ctx.stroke();
+    }
+
+    // Center wheel locknut
+    ctx.fillStyle = isStock ? '#facc15' : '#e11d48';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function createDoorNumberTexture(carNumber: number, accentColor: string) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 160;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, 256, 160);
+    ctx.fillStyle = accentColor;
+    ctx.fillRect(0, 0, 256, 18);
+    ctx.fillRect(0, 142, 256, 18);
+
+    ctx.save();
+    ctx.translate(128, 84);
+    ctx.transform(1, 0, -0.18, 1, 0, 0);
+    ctx.font = '900 104px "Barlow Condensed", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = '#0f172a';
+    const label = String(((carNumber % 99) + 1)).padStart(2, '0');
+    ctx.strokeText(label, 0, 0);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillText(label, 0, 0);
+    ctx.restore();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
 }
 
@@ -1014,11 +1083,13 @@ export const TrackEffectsPool = ({
 };
 
 /**
- * Multi-part procedural Grand Prix Formula car with steerable front wheels, rotating tyres,
- * animated DRS upper rear wing flap, and rear ERS/brake light.
+ * High-fidelity sculpted open-wheel Monoposto with needle nose cone, multi-element front wing,
+ * exposed double-wishbone suspension arms, undercut sidepods, dorsal shark-fin airbox,
+ * titanium Halo, driver helmet/visor, articulated DRS rear wing, and compound-striped slick tires.
  */
-const FormulaCarModel = ({
+const MonopostoCarModel = ({
   color,
+  index,
   drsFlapRef,
   rainLightRef,
   wheelRefs,
@@ -1028,6 +1099,7 @@ const FormulaCarModel = ({
   aeroTrailRef,
 }: {
   color: string;
+  index: number;
   drsFlapRef: React.RefObject<THREE.Group | null>;
   rainLightRef: React.RefObject<THREE.MeshStandardMaterial | null>;
   wheelRefs: React.MutableRefObject<(THREE.Mesh | null)[]>;
@@ -1036,150 +1108,258 @@ const FormulaCarModel = ({
   shadowTex: THREE.Texture;
   aeroTrailRef: React.RefObject<THREE.Group | null>;
 }) => {
-  // Sculpted extruded monocoque chassis silhouette
-  const bodyGeom = useMemo(() => {
-    const shape = new THREE.Shape();
-    shape.moveTo(-1.15, 0.08);
-    shape.lineTo(0.45, 0.08);
-    shape.lineTo(1.22, 0.11);
-    shape.lineTo(1.25, 0.17);
-    shape.lineTo(0.42, 0.34);
-    shape.lineTo(-0.08, 0.46); // airbox peak
-    shape.lineTo(-0.78, 0.42); // shark fin taper
-    shape.lineTo(-1.15, 0.24);
-    shape.closePath();
+  const geometries = useMemo(() => {
+    // 1. Narrow central monocoque cockpit spine + airbox intake + rear shark fin
+    const spineShape = new THREE.Shape();
+    spineShape.moveTo(-1.18, 0.08);
+    spineShape.lineTo(0.56, 0.08);
+    spineShape.lineTo(0.56, 0.30); // cockpit front cowl
+    spineShape.lineTo(0.24, 0.32); // cockpit rim
+    spineShape.lineTo(-0.02, 0.50); // airbox intake peak
+    spineShape.lineTo(-0.28, 0.48); // engine cover crest
+    spineShape.lineTo(-0.98, 0.44); // dorsal shark fin tip
+    spineShape.lineTo(-1.18, 0.22); // gearbox tail taper
+    spineShape.closePath();
 
-    const geom = new THREE.ExtrudeGeometry(shape, {
-      depth: 0.42,
+    const spineGeom = new THREE.ExtrudeGeometry(spineShape, {
+      depth: 0.24,
       bevelEnabled: true,
-      bevelThickness: 0.04,
-      bevelSize: 0.03,
+      bevelThickness: 0.032,
+      bevelSize: 0.024,
       bevelSegments: 2,
     });
-    geom.translate(0, 0, -0.21);
-    geom.computeVertexNormals();
-    return geom;
+    spineGeom.translate(0, 0, -0.12);
+    spineGeom.computeVertexNormals();
+
+    // 2. Sculpted long tapered nose cone (extruded top-down arrow tapering to needle tip)
+    const noseShape = new THREE.Shape();
+    noseShape.moveTo(0.50, -0.13);
+    noseShape.lineTo(1.38, -0.052);
+    noseShape.lineTo(1.42, 0);
+    noseShape.lineTo(1.38, 0.052);
+    noseShape.lineTo(0.50, 0.13);
+    noseShape.closePath();
+
+    const noseGeom = new THREE.ExtrudeGeometry(noseShape, {
+      depth: 0.11,
+      bevelEnabled: true,
+      bevelThickness: 0.024,
+      bevelSize: 0.018,
+      bevelSegments: 2,
+    });
+    noseGeom.rotateX(Math.PI / 2);
+    noseGeom.computeVertexNormals();
+
+    // 3. Undercut tapered sidepod profile (extruded vertical -> coke-bottle waist)
+    const sidepodShape = new THREE.Shape();
+    sidepodShape.moveTo(-0.78, 0.085);
+    sidepodShape.lineTo(0.32, 0.095);
+    sidepodShape.lineTo(0.34, 0.29);
+    sidepodShape.lineTo(-0.18, 0.31);
+    sidepodShape.lineTo(-0.74, 0.17);
+    sidepodShape.closePath();
+
+    const sidepodGeom = new THREE.ExtrudeGeometry(sidepodShape, {
+      depth: 0.21,
+      bevelEnabled: true,
+      bevelThickness: 0.028,
+      bevelSize: 0.022,
+      bevelSegments: 2,
+    });
+    sidepodGeom.translate(0, 0, -0.105);
+    sidepodGeom.computeVertexNormals();
+
+    // 4. Curved Titanium Halo safety hoop
+    const haloCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.02, 0.41, -0.155),
+      new THREE.Vector3(0.24, 0.455, -0.105),
+      new THREE.Vector3(0.36, 0.425, 0),
+      new THREE.Vector3(0.24, 0.455, 0.105),
+      new THREE.Vector3(-0.02, 0.41, 0.155),
+    ]);
+    const haloGeom = new THREE.TubeGeometry(haloCurve, 18, 0.021, 8, false);
+
+    // Halo forward central pillar
+    const haloPillarCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.45, 0.29, 0),
+      new THREE.Vector3(0.36, 0.425, 0),
+    ]);
+    const haloPillarGeom = new THREE.TubeGeometry(haloPillarCurve, 6, 0.018, 8, false);
+
+    return { spineGeom, noseGeom, sidepodGeom, haloGeom, haloPillarGeom };
   }, []);
 
-  // Halo hoop geometry
-  const haloGeom = useMemo(() => {
-    const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-0.02, 0.4, -0.17),
-      new THREE.Vector3(0.24, 0.46, -0.11),
-      new THREE.Vector3(0.32, 0.42, 0),
-      new THREE.Vector3(0.24, 0.46, 0.11),
-      new THREE.Vector3(-0.02, 0.4, 0.17),
-    ]);
-    return new THREE.TubeGeometry(curve, 16, 0.024, 8, false);
-  }, []);
+  const wheelMaterials = useMemo(() => {
+    const compoundHex = index % 3 === 0 ? '#ef4444' : index % 3 === 1 ? '#facc15' : '#f8fafc';
+    const sidewallTex = createRacingWheelTexture(compoundHex, 10, false);
+    const treadMat = new THREE.MeshStandardMaterial({
+      color: '#12151b',
+      roughness: 0.88,
+      metalness: 0.05,
+    });
+    const capMat = new THREE.MeshStandardMaterial({
+      map: sidewallTex,
+      roughness: 0.45,
+      metalness: 0.35,
+    });
+    return {
+      tex: sidewallTex,
+      mats: [treadMat, capMat, capMat] as THREE.Material[],
+    };
+  }, [index]);
 
   useEffect(() => {
     return () => {
-      bodyGeom.dispose();
-      haloGeom.dispose();
+      Object.values(geometries).forEach((g) => g.dispose());
+      wheelMaterials.tex.dispose();
+      wheelMaterials.mats.forEach((m) => m.dispose());
     };
-  }, [bodyGeom, haloGeom]);
+  }, [geometries, wheelMaterials]);
 
   return (
     <group>
       {/* Ground Contact Shadow */}
       <mesh position={[0, 0.015, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[3.2, 1.85]} />
-        <meshBasicMaterial map={shadowTex} transparent opacity={0.85} depthWrite={false} />
+        <planeGeometry args={[3.4, 1.95]} />
+        <meshBasicMaterial map={shadowTex} transparent opacity={0.86} depthWrite={false} />
       </mesh>
 
-      {/* Carbon Floor & Diffuser Plank */}
-      <mesh position={[0, 0.075, 0]} castShadow receiveShadow>
-        <boxGeometry args={[2.25, 0.04, 0.86]} />
-        <meshStandardMaterial color="#111827" roughness={0.7} metalness={0.25} />
+      {/* Carbon Venturi Floor & Rear Diffuser */}
+      <mesh position={[-0.22, 0.068, 0]} castShadow receiveShadow>
+        <boxGeometry args={[1.88, 0.032, 0.94]} />
+        <meshStandardMaterial color="#0f172a" roughness={0.68} metalness={0.28} />
+      </mesh>
+      <mesh position={[-1.18, 0.11, 0]} rotation={[0, 0, 0.24]} castShadow>
+        <boxGeometry args={[0.26, 0.03, 0.62]} />
+        <meshStandardMaterial color="#090d14" roughness={0.72} metalness={0.22} />
       </mesh>
 
-      {/* Primary Painted Monocoque & Engine Cover */}
-      <mesh geometry={bodyGeom} castShadow receiveShadow>
+      {/* Narrow Central Monocoque Spine & Airbox Fin */}
+      <mesh geometry={geometries.spineGeom} castShadow receiveShadow>
         <meshPhysicalMaterial
           color={color}
-          metalness={0.45}
-          roughness={0.22}
+          metalness={0.48}
+          roughness={0.18}
           clearcoat={1.0}
-          clearcoatRoughness={0.1}
+          clearcoatRoughness={0.08}
         />
       </mesh>
 
-      {/* Sculpted Sidepods (Left & Right) */}
-      {[-0.29, 0.29].map((zPos, i) => (
-        <mesh key={i} position={[-0.18, 0.2, zPos]} castShadow receiveShadow>
-          <boxGeometry args={[0.92, 0.2, 0.24]} />
-          <meshPhysicalMaterial
-            color={color}
-            metalness={0.45}
-            roughness={0.22}
-            clearcoat={1.0}
-            clearcoatRoughness={0.12}
-          />
+      {/* Sloped Narrow Needle Nose Cone */}
+      <mesh
+        geometry={geometries.noseGeom}
+        position={[0, 0.26, 0]}
+        rotation={[0, 0, -0.14]}
+        castShadow
+        receiveShadow
+      >
+        <meshPhysicalMaterial
+          color={color}
+          metalness={0.48}
+          roughness={0.18}
+          clearcoat={1.0}
+          clearcoatRoughness={0.08}
+        />
+      </mesh>
+
+      {/* Left & Right Sculpted Undercut Sidepods */}
+      {[-0.24, 0.24].map((zPos, i) => (
+        <group key={`sp-${i}`}>
+          <mesh geometry={geometries.sidepodGeom} position={[0, 0, zPos]} castShadow receiveShadow>
+            <meshPhysicalMaterial
+              color={color}
+              metalness={0.46}
+              roughness={0.2}
+              clearcoat={1.0}
+              clearcoatRoughness={0.1}
+            />
+          </mesh>
+          {/* Recessed Carbon Sidepod Cooling Intake */}
+          <mesh position={[0.36, 0.20, zPos]}>
+            <boxGeometry args={[0.04, 0.14, 0.17]} />
+            <meshStandardMaterial color="#05070a" roughness={0.86} />
+          </mesh>
+          {/* Carbon Bargeboard Aero Turning Vanes */}
+          <mesh position={[0.42, 0.12, zPos > 0 ? 0.36 : -0.36]}>
+            <boxGeometry args={[0.18, 0.12, 0.025]} />
+            <meshStandardMaterial color="#111827" roughness={0.55} metalness={0.35} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Airbox Intake Opening & Overhead T-Cam Mini Pod */}
+      <mesh position={[-0.01, 0.45, 0]}>
+        <boxGeometry args={[0.06, 0.075, 0.11]} />
+        <meshStandardMaterial color="#05070a" roughness={0.85} />
+      </mesh>
+      <mesh position={[-0.08, 0.545, 0]}>
+        <boxGeometry args={[0.10, 0.025, 0.24]} />
+        <meshStandardMaterial color="#0f172a" roughness={0.4} metalness={0.7} />
+      </mesh>
+
+      {/* Recessed Cockpit Well & Driver Helmet + Iridescent Visor */}
+      <mesh position={[0.12, 0.26, 0]}>
+        <boxGeometry args={[0.44, 0.06, 0.23]} />
+        <meshStandardMaterial color="#07090f" roughness={0.9} />
+      </mesh>
+      <mesh position={[0.08, 0.355, 0]} castShadow>
+        <sphereGeometry args={[0.108, 16, 16]} />
+        <meshPhysicalMaterial color="#f8fafc" metalness={0.35} roughness={0.16} clearcoat={1.0} />
+      </mesh>
+      <mesh position={[0.14, 0.365, 0]}>
+        <boxGeometry args={[0.08, 0.055, 0.145]} />
+        <meshStandardMaterial color="#0b1120" metalness={0.95} roughness={0.06} />
+      </mesh>
+
+      {/* Titanium 3-Point Halo Structure */}
+      <mesh geometry={geometries.haloGeom} castShadow>
+        <meshStandardMaterial color="#1e293b" metalness={0.82} roughness={0.26} />
+      </mesh>
+      <mesh geometry={geometries.haloPillarGeom} castShadow>
+        <meshStandardMaterial color="#1e293b" metalness={0.82} roughness={0.26} />
+      </mesh>
+
+      {/* Multi-Element Front Wing + Swept Endplates */}
+      <mesh position={[1.28, 0.075, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.26, 0.028, 1.24]} />
+        <meshStandardMaterial color="#0f172a" roughness={0.55} metalness={0.35} />
+      </mesh>
+      <mesh position={[1.23, 0.105, 0]} rotation={[0, 0, -0.14]} castShadow>
+        <boxGeometry args={[0.16, 0.022, 1.20]} />
+        <meshPhysicalMaterial color={color} metalness={0.46} roughness={0.22} clearcoat={0.9} />
+      </mesh>
+      {[-0.62, 0.62].map((zPos, i) => (
+        <mesh key={`fwe-${i}`} position={[1.26, 0.135, zPos]} castShadow>
+          <boxGeometry args={[0.30, 0.13, 0.028]} />
+          <meshPhysicalMaterial color={color} metalness={0.42} roughness={0.28} clearcoat={0.8} />
         </mesh>
       ))}
 
-      {/* Sidepod Cooling Intakes (Dark Carbon) */}
-      {[-0.29, 0.29].map((zPos, i) => (
-        <mesh key={`in-${i}`} position={[0.29, 0.21, zPos]}>
-          <boxGeometry args={[0.04, 0.14, 0.19]} />
-          <meshStandardMaterial color="#05070a" roughness={0.85} />
+      {/* Twin-Pylon Rear Wing, Curved Endplates & Articulated DRS Flap */}
+      <mesh position={[-1.12, 0.36, 0]}>
+        <boxGeometry args={[0.14, 0.24, 0.04]} />
+        <meshStandardMaterial color="#0f172a" metalness={0.65} roughness={0.32} />
+      </mesh>
+      {[-0.37, 0.37].map((zPos, i) => (
+        <mesh key={`rwe-${i}`} position={[-1.16, 0.45, zPos]} castShadow>
+          <boxGeometry args={[0.34, 0.44, 0.028]} />
+          <meshStandardMaterial color="#0f172a" roughness={0.48} metalness={0.42} />
         </mesh>
       ))}
-
-      {/* Cockpit Tub & Driver Helmet */}
-      <mesh position={[0.1, 0.36, 0]} castShadow>
-        <sphereGeometry args={[0.115, 14, 14]} />
-        <meshPhysicalMaterial color="#f8fafc" metalness={0.35} roughness={0.18} clearcoat={1.0} />
-      </mesh>
-      <mesh position={[0.16, 0.37, 0]}>
-        <boxGeometry args={[0.09, 0.06, 0.16]} />
-        <meshStandardMaterial color="#090d16" metalness={0.95} roughness={0.08} />
-      </mesh>
-
-      {/* Halo Safety Structure */}
-      <mesh geometry={haloGeom} castShadow>
-        <meshStandardMaterial color="#1e293b" metalness={0.8} roughness={0.28} />
-      </mesh>
-
-      {/* Front Wing Main Plane & Endplates */}
-      <mesh position={[1.18, 0.09, 0]} castShadow receiveShadow>
-        <boxGeometry args={[0.28, 0.035, 1.06]} />
-        <meshStandardMaterial color="#111827" roughness={0.55} metalness={0.35} />
-      </mesh>
-      <mesh position={[1.16, 0.12, 0]} castShadow>
-        <boxGeometry args={[0.2, 0.025, 1.02]} />
-        <meshPhysicalMaterial color={color} metalness={0.45} roughness={0.25} clearcoat={0.8} />
-      </mesh>
-      {[-0.53, 0.53].map((zPos, i) => (
-        <mesh key={`fwe-${i}`} position={[1.16, 0.14, zPos]} castShadow>
-          <boxGeometry args={[0.3, 0.13, 0.03]} />
-          <meshPhysicalMaterial color={color} metalness={0.4} roughness={0.3} clearcoat={0.7} />
-        </mesh>
-      ))}
-
-      {/* Rear Wing Endplates, Main Plane & Articulated DRS Flap */}
-      {[-0.36, 0.36].map((zPos, i) => (
-        <mesh key={`rwe-${i}`} position={[-1.08, 0.44, zPos]} castShadow>
-          <boxGeometry args={[0.32, 0.42, 0.03]} />
-          <meshStandardMaterial color="#0f172a" roughness={0.5} metalness={0.4} />
-        </mesh>
-      ))}
-      <mesh position={[-1.08, 0.52, 0]} castShadow>
-        <boxGeometry args={[0.22, 0.03, 0.7]} />
+      <mesh position={[-1.15, 0.51, 0]} castShadow>
+        <boxGeometry args={[0.22, 0.03, 0.72]} />
         <meshStandardMaterial color="#111827" roughness={0.5} metalness={0.4} />
       </mesh>
-      {/* Articulated DRS Upper Flap (opens horizontally when DRS active) */}
-      <group ref={drsFlapRef} position={[-1.12, 0.59, 0]}>
+      <group ref={drsFlapRef} position={[-1.20, 0.585, 0]}>
         <mesh position={[0.04, 0.02, 0]} rotation={[0, 0, -0.35]} castShadow>
-          <boxGeometry args={[0.16, 0.025, 0.68]} />
-          <meshPhysicalMaterial color={color} metalness={0.45} roughness={0.22} clearcoat={0.9} />
+          <boxGeometry args={[0.16, 0.024, 0.70]} />
+          <meshPhysicalMaterial color={color} metalness={0.48} roughness={0.2} clearcoat={0.95} />
         </mesh>
       </group>
 
-      {/* Rear Rain / ERS / Brake LED */}
-      <mesh position={[-1.17, 0.19, 0]}>
-        <boxGeometry args={[0.04, 0.09, 0.07]} />
+      {/* Rear Rain / ERS Strobe Light */}
+      <mesh position={[-1.25, 0.19, 0]}>
+        <boxGeometry args={[0.04, 0.09, 0.065]} />
         <meshStandardMaterial
           ref={rainLightRef}
           color="#ef4444"
@@ -1189,92 +1369,90 @@ const FormulaCarModel = ({
         />
       </mesh>
 
-      {/* Suspension Arms (Visual grounding between chassis & wheels) */}
-      <mesh position={[0.74, 0.18, 0]}>
-        <boxGeometry args={[0.07, 0.035, 0.88]} />
-        <meshStandardMaterial color="#1e293b" metalness={0.75} roughness={0.35} />
-      </mesh>
-      <mesh position={[-0.74, 0.2, 0]}>
-        <boxGeometry args={[0.08, 0.04, 0.88]} />
-        <meshStandardMaterial color="#1e293b" metalness={0.75} roughness={0.35} />
-      </mesh>
+      {/* Exposed Double-Wishbone Suspension Arms & Pushrods (Visible Open-Wheel Air Gap) */}
+      {[-1, 1].map((side) => (
+        <group key={`susp-${side}`}>
+          {/* Front upper & lower wishbone + pushrod */}
+          <mesh position={[0.82, 0.21, side * 0.29]} rotation={[side * -0.06, side * 0.18, 0]}>
+            <boxGeometry args={[0.04, 0.022, 0.42]} />
+            <meshStandardMaterial color="#1e293b" metalness={0.78} roughness={0.32} />
+          </mesh>
+          <mesh position={[0.76, 0.14, side * 0.29]} rotation={[side * 0.05, side * -0.15, 0]}>
+            <boxGeometry args={[0.04, 0.022, 0.42]} />
+            <meshStandardMaterial color="#1e293b" metalness={0.78} roughness={0.32} />
+          </mesh>
+          {/* Rear upper & lower suspension arms */}
+          <mesh position={[-0.82, 0.22, side * 0.30]} rotation={[side * -0.06, side * -0.15, 0]}>
+            <boxGeometry args={[0.045, 0.025, 0.42]} />
+            <meshStandardMaterial color="#1e293b" metalness={0.78} roughness={0.32} />
+          </mesh>
+          <mesh position={[-0.78, 0.14, side * 0.30]} rotation={[side * 0.04, side * 0.12, 0]}>
+            <boxGeometry args={[0.045, 0.025, 0.42]} />
+            <meshStandardMaterial color="#1e293b" metalness={0.78} roughness={0.32} />
+          </mesh>
+        </group>
+      ))}
 
       {/* Front Left Wheel (Steerable) */}
-      <group ref={frontLeftSteerRef} position={[0.74, 0.18, 0.48]}>
+      <group ref={frontLeftSteerRef} position={[0.82, 0.185, 0.50]}>
         <mesh
           ref={(el) => {
             wheelRefs.current[0] = el;
           }}
           rotation={[Math.PI / 2, 0, 0]}
+          material={wheelMaterials.mats}
           castShadow
         >
-          <cylinderGeometry args={[0.18, 0.18, 0.19, 20]} />
-          <meshStandardMaterial color="#111317" roughness={0.88} metalness={0.08} />
-        </mesh>
-        <mesh rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.105, 0.105, 0.2, 12]} />
-          <meshStandardMaterial color="#94a3b8" metalness={0.85} roughness={0.22} />
+          <cylinderGeometry args={[0.185, 0.185, 0.21, 24]} />
         </mesh>
       </group>
 
       {/* Front Right Wheel (Steerable) */}
-      <group ref={frontRightSteerRef} position={[0.74, 0.18, -0.48]}>
+      <group ref={frontRightSteerRef} position={[0.82, 0.185, -0.50]}>
         <mesh
           ref={(el) => {
             wheelRefs.current[1] = el;
           }}
           rotation={[Math.PI / 2, 0, 0]}
+          material={wheelMaterials.mats}
           castShadow
         >
-          <cylinderGeometry args={[0.18, 0.18, 0.19, 20]} />
-          <meshStandardMaterial color="#111317" roughness={0.88} metalness={0.08} />
-        </mesh>
-        <mesh rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.105, 0.105, 0.2, 12]} />
-          <meshStandardMaterial color="#94a3b8" metalness={0.85} roughness={0.22} />
+          <cylinderGeometry args={[0.185, 0.185, 0.21, 24]} />
         </mesh>
       </group>
 
-      {/* Rear Left Wheel */}
-      <group position={[-0.74, 0.2, 0.5]}>
+      {/* Rear Left Wide Slick Wheel */}
+      <group position={[-0.82, 0.205, 0.52]}>
         <mesh
           ref={(el) => {
             wheelRefs.current[2] = el;
           }}
           rotation={[Math.PI / 2, 0, 0]}
+          material={wheelMaterials.mats}
           castShadow
         >
-          <cylinderGeometry args={[0.2, 0.2, 0.24, 20]} />
-          <meshStandardMaterial color="#111317" roughness={0.88} metalness={0.08} />
-        </mesh>
-        <mesh rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.115, 0.115, 0.25, 12]} />
-          <meshStandardMaterial color="#94a3b8" metalness={0.85} roughness={0.22} />
+          <cylinderGeometry args={[0.205, 0.205, 0.26, 24]} />
         </mesh>
       </group>
 
-      {/* Rear Right Wheel */}
-      <group position={[-0.74, 0.2, -0.5]}>
+      {/* Rear Right Wide Slick Wheel */}
+      <group position={[-0.82, 0.205, -0.52]}>
         <mesh
           ref={(el) => {
             wheelRefs.current[3] = el;
           }}
           rotation={[Math.PI / 2, 0, 0]}
+          material={wheelMaterials.mats}
           castShadow
         >
-          <cylinderGeometry args={[0.2, 0.2, 0.24, 20]} />
-          <meshStandardMaterial color="#111317" roughness={0.88} metalness={0.08} />
-        </mesh>
-        <mesh rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.115, 0.115, 0.25, 12]} />
-          <meshStandardMaterial color="#94a3b8" metalness={0.85} roughness={0.22} />
+          <cylinderGeometry args={[0.205, 0.205, 0.26, 24]} />
         </mesh>
       </group>
 
       {/* Slipstream / DRS Wingtip Aero Streaks */}
       <group ref={aeroTrailRef} visible={false}>
-        {[-0.35, 0.35].map((zPos, i) => (
-          <mesh key={`trail-${i}`} position={[-2.1, 0.56, zPos]}>
+        {[-0.37, 0.37].map((zPos, i) => (
+          <mesh key={`trail-${i}`} position={[-2.18, 0.56, zPos]}>
             <boxGeometry args={[1.8, 0.018, 0.035]} />
             <meshBasicMaterial color="#38bdf8" transparent opacity={0.45} depthWrite={false} />
           </mesh>
@@ -1285,12 +1463,14 @@ const FormulaCarModel = ({
 };
 
 /**
- * Multi-part procedural NASCAR Cup Stock Car with full-bodied fastback silhouette,
- * hood cowl scoop, dark greenhouse cabin, door number panels, Goodyear-style slicks,
- * and pronounced rear spoiler blade.
+ * High-fidelity full-bodied Stock Car with wide sculpted fender flares,
+ * carbon front splitter + struts, aggressive grille & headlight clusters,
+ * hood cowl vents, tinted fastback greenhouse with roll-cage silhouette,
+ * crisp door number graphics, side rocker exhaust, rear spoiler & racing slicks.
  */
 const StockCarModel = ({
   color,
+  index,
   rainLightRef,
   wheelRefs,
   frontLeftSteerRef,
@@ -1299,6 +1479,7 @@ const StockCarModel = ({
   aeroTrailRef,
 }: {
   color: string;
+  index: number;
   rainLightRef: React.RefObject<THREE.MeshStandardMaterial | null>;
   wheelRefs: React.MutableRefObject<(THREE.Mesh | null)[]>;
   frontLeftSteerRef: React.RefObject<THREE.Group | null>;
@@ -1306,141 +1487,216 @@ const StockCarModel = ({
   shadowTex: THREE.Texture;
   aeroTrailRef: React.RefObject<THREE.Group | null>;
 }) => {
-  // Sculpted fastback NASCAR Next Gen chassis silhouette
-  const bodyGeom = useMemo(() => {
+  const geometries = useMemo(() => {
+    // 1. Sleek low-slung fastback Stock Car body silhouette
     const shape = new THREE.Shape();
-    shape.moveTo(-1.18, 0.11);
-    shape.lineTo(1.22, 0.10);
-    shape.lineTo(1.24, 0.28); // front bumper fascia
-    shape.lineTo(0.95, 0.34); // sculpted hood slope
-    shape.lineTo(0.42, 0.39); // cowl base
-    shape.lineTo(0.12, 0.64); // raked windshield
-    shape.lineTo(-0.36, 0.64); // flat roof
-    shape.lineTo(-0.88, 0.45); // fastback rear glass
-    shape.lineTo(-1.17, 0.42); // trunk decklid
-    shape.lineTo(-1.19, 0.24); // rear bumper
+    shape.moveTo(-1.22, 0.11);
+    shape.lineTo(1.24, 0.105);
+    shape.lineTo(1.27, 0.26); // aggressive nose fascia
+    shape.lineTo(1.06, 0.32); // low nose crest
+    shape.lineTo(0.45, 0.37); // cowl base
+    shape.lineTo(0.10, 0.62); // raked aero windshield
+    shape.lineTo(-0.38, 0.62); // low roof crown
+    shape.lineTo(-0.92, 0.43); // fastback rear glass
+    shape.lineTo(-1.21, 0.40); // trunk decklid
+    shape.lineTo(-1.23, 0.22); // rear bumper apron
     shape.closePath();
 
-    const geom = new THREE.ExtrudeGeometry(shape, {
-      depth: 0.88,
+    const bodyGeom = new THREE.ExtrudeGeometry(shape, {
+      depth: 0.92,
       bevelEnabled: true,
-      bevelThickness: 0.04,
-      bevelSize: 0.035,
+      bevelThickness: 0.042,
+      bevelSize: 0.036,
       bevelSegments: 2,
     });
-    geom.translate(0, 0, -0.44);
-    geom.computeVertexNormals();
-    return geom;
+    bodyGeom.translate(0, 0, -0.46);
+    bodyGeom.computeVertexNormals();
+
+    // 2. Sculpted side fender flare profile framing the wheel arches
+    const flareShape = new THREE.Shape();
+    flareShape.moveTo(-1.08, 0.14);
+    flareShape.lineTo(1.10, 0.14);
+    flareShape.lineTo(1.02, 0.32);
+    flareShape.lineTo(0.38, 0.37);
+    flareShape.lineTo(-0.98, 0.38);
+    flareShape.closePath();
+
+    const flareGeom = new THREE.ExtrudeGeometry(flareShape, {
+      depth: 0.05,
+      bevelEnabled: true,
+      bevelThickness: 0.02,
+      bevelSize: 0.018,
+      bevelSegments: 2,
+    });
+    flareGeom.translate(0, 0, -0.025);
+    flareGeom.computeVertexNormals();
+
+    return { bodyGeom, flareGeom };
   }, []);
+
+  const stockTextures = useMemo(() => {
+    const wheelTex = createRacingWheelTexture('#facc15', 6, true);
+    const doorTex = createDoorNumberTexture(index, color);
+    const treadMat = new THREE.MeshStandardMaterial({
+      color: '#12151b',
+      roughness: 0.86,
+      metalness: 0.06,
+    });
+    const capMat = new THREE.MeshStandardMaterial({
+      map: wheelTex,
+      roughness: 0.42,
+      metalness: 0.4,
+    });
+    return {
+      wheelTex,
+      doorTex,
+      wheelMats: [treadMat, capMat, capMat] as THREE.Material[],
+    };
+  }, [index, color]);
 
   useEffect(() => {
     return () => {
-      bodyGeom.dispose();
+      geometries.bodyGeom.dispose();
+      geometries.flareGeom.dispose();
+      stockTextures.wheelTex.dispose();
+      stockTextures.doorTex.dispose();
+      stockTextures.wheelMats.forEach((m) => m.dispose());
     };
-  }, [bodyGeom]);
+  }, [geometries, stockTextures]);
 
   return (
     <group>
       {/* Ground Contact Shadow */}
       <mesh position={[0, 0.015, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[3.25, 1.9]} />
+        <planeGeometry args={[3.35, 1.98]} />
         <meshBasicMaterial map={shadowTex} transparent opacity={0.86} depthWrite={false} />
       </mesh>
 
-      {/* Carbon Front Splitter & Full Underbody Floor */}
-      <mesh position={[0.04, 0.08, 0]} castShadow receiveShadow>
-        <boxGeometry args={[2.46, 0.045, 1.0]} />
+      {/* Carbon Front Splitter, Rocker Skirts & Underbody Tray */}
+      <mesh position={[0.04, 0.078, 0]} castShadow receiveShadow>
+        <boxGeometry args={[2.56, 0.042, 1.06]} />
         <meshStandardMaterial color="#0f172a" roughness={0.68} metalness={0.3} />
       </mesh>
-
-      {/* Primary Painted NASCAR Stock Car Body */}
-      <mesh geometry={bodyGeom} castShadow receiveShadow>
-        <meshPhysicalMaterial
-          color={color}
-          metalness={0.42}
-          roughness={0.19}
-          clearcoat={1.0}
-          clearcoatRoughness={0.08}
-        />
-      </mesh>
-
-      {/* Racing Roof & Hood Center Accent Stripe */}
-      <mesh position={[0.04, 0.405, 0]} rotation={[0, 0, -0.05]}>
-        <boxGeometry args={[1.45, 0.02, 0.24]} />
-        <meshStandardMaterial color="#f8fafc" roughness={0.35} />
-      </mesh>
-      <mesh position={[-0.12, 0.678, 0]}>
-        <boxGeometry args={[0.52, 0.018, 0.28]} />
-        <meshStandardMaterial color="#f8fafc" roughness={0.35} />
-      </mesh>
-
-      {/* Hood Cowl Induction Intake */}
-      <mesh position={[0.62, 0.39, 0]} castShadow>
-        <boxGeometry args={[0.42, 0.055, 0.34]} />
-        <meshStandardMaterial color="#111827" roughness={0.5} metalness={0.35} />
-      </mesh>
-
-      {/* Front Grille & Dual Angled Headlight Decals */}
-      <mesh position={[1.26, 0.21, 0]}>
-        <boxGeometry args={[0.04, 0.14, 0.56]} />
-        <meshStandardMaterial color="#05070a" roughness={0.85} />
-      </mesh>
-      {[-0.34, 0.34].map((zPos, i) => (
-        <mesh key={`hl-${i}`} position={[1.255, 0.27, zPos]}>
-          <boxGeometry args={[0.035, 0.065, 0.17]} />
-          <meshStandardMaterial color="#f8fafc" emissive="#fef08a" emissiveIntensity={0.45} roughness={0.2} />
+      {[-0.22, 0.22].map((zPos, i) => (
+        <mesh key={`spl-rod-${i}`} position={[1.27, 0.14, zPos]} rotation={[0, 0, 0.32]}>
+          <cylinderGeometry args={[0.01, 0.01, 0.13, 8]} />
+          <meshStandardMaterial color="#cbd5e1" metalness={0.9} roughness={0.2} />
         </mesh>
       ))}
 
-      {/* Dark Tinted Windshield, Fastback Rear Glass & Side Greenhouse */}
-      <mesh position={[0.28, 0.51, 0]} rotation={[0, 0, -0.72]}>
-        <boxGeometry args={[0.03, 0.39, 0.78]} />
-        <meshPhysicalMaterial color="#090d16" metalness={0.95} roughness={0.06} clearcoat={1.0} />
+      {/* Primary Painted Stock Car Fastback Body */}
+      <mesh geometry={geometries.bodyGeom} castShadow receiveShadow>
+        <meshPhysicalMaterial
+          color={color}
+          metalness={0.44}
+          roughness={0.18}
+          clearcoat={1.0}
+          clearcoatRoughness={0.07}
+        />
       </mesh>
-      <mesh position={[-0.64, 0.54, 0]} rotation={[0, 0, 1.21]}>
-        <boxGeometry args={[0.03, 0.52, 0.76]} />
-        <meshPhysicalMaterial color="#090d16" metalness={0.95} roughness={0.06} clearcoat={1.0} />
+
+      {/* Sculpted Wide-Body Quarter & Fender Flares (Left & Right) */}
+      {[-0.49, 0.49].map((zPos, i) => (
+        <mesh key={`flare-${i}`} geometry={geometries.flareGeom} position={[0, 0, zPos]} castShadow>
+          <meshPhysicalMaterial
+            color={color}
+            metalness={0.44}
+            roughness={0.18}
+            clearcoat={1.0}
+            clearcoatRoughness={0.08}
+          />
+        </mesh>
+      ))}
+
+      {/* Hood & Roof Racing Twin Stripes + Hood Louver Vents */}
+      <mesh position={[0.02, 0.388, 0]} rotation={[0, 0, -0.05]}>
+        <boxGeometry args={[1.48, 0.018, 0.26]} />
+        <meshStandardMaterial color="#f8fafc" roughness={0.34} />
       </mesh>
-      {[-0.47, 0.47].map((zPos, i) => (
+      <mesh position={[-0.14, 0.658, 0]}>
+        <boxGeometry args={[0.52, 0.018, 0.30]} />
+        <meshStandardMaterial color="#f8fafc" roughness={0.34} />
+      </mesh>
+      <mesh position={[0.72, 0.355, 0]} castShadow>
+        <boxGeometry args={[0.38, 0.042, 0.36]} />
+        <meshStandardMaterial color="#111827" roughness={0.55} metalness={0.35} />
+      </mesh>
+
+      {/* Front Grille Mesh + Lower Brake Ducts + Angled Headlight Clusters */}
+      <mesh position={[1.295, 0.19, 0]}>
+        <boxGeometry args={[0.04, 0.14, 0.58]} />
+        <meshStandardMaterial color="#05070a" roughness={0.86} />
+      </mesh>
+      {[-0.36, 0.36].map((zPos, i) => (
+        <mesh key={`hl-${i}`} position={[1.29, 0.255, zPos]} rotation={[0, zPos > 0 ? -0.12 : 0.12, 0]}>
+          <boxGeometry args={[0.035, 0.06, 0.20]} />
+          <meshStandardMaterial color="#f8fafc" emissive="#fef08a" emissiveIntensity={0.48} roughness={0.18} />
+        </mesh>
+      ))}
+
+      {/* Dark Tinted Windshield + Center Brace + Fastback Rear Glass & Louvers */}
+      <mesh position={[0.27, 0.495, 0]} rotation={[0, 0, -0.72]}>
+        <boxGeometry args={[0.03, 0.40, 0.82]} />
+        <meshPhysicalMaterial color="#090d16" metalness={0.95} roughness={0.05} clearcoat={1.0} />
+      </mesh>
+      <mesh position={[0.285, 0.495, 0]} rotation={[0, 0, -0.72]}>
+        <boxGeometry args={[0.034, 0.38, 0.032]} />
+        <meshStandardMaterial color="#334155" metalness={0.7} roughness={0.3} />
+      </mesh>
+      <mesh position={[-0.66, 0.525, 0]} rotation={[0, 0, 1.21]}>
+        <boxGeometry args={[0.03, 0.54, 0.78]} />
+        <meshPhysicalMaterial color="#090d16" metalness={0.95} roughness={0.05} clearcoat={1.0} />
+      </mesh>
+
+      {/* Side Greenhouse Windows, Roll-Cage Bars, Number Plates & Rocker Exhaust */}
+      {[-0.49, 0.49].map((zPos, i) => (
         <group key={`win-${i}`}>
-          <mesh position={[-0.1, 0.51, zPos]}>
-            <boxGeometry args={[0.62, 0.17, 0.03]} />
+          <mesh position={[-0.12, 0.495, zPos]}>
+            <boxGeometry args={[0.64, 0.16, 0.03]} />
             <meshPhysicalMaterial color="#090d16" metalness={0.9} roughness={0.08} />
           </mesh>
-          {/* Crisp White NASCAR Door Number Panel */}
-          <mesh position={[0.02, 0.26, zPos + (zPos > 0 ? 0.015 : -0.015)]}>
-            <boxGeometry args={[0.42, 0.19, 0.02]} />
-            <meshStandardMaterial color="#f8fafc" roughness={0.35} />
+          {/* Crisp Printed Racing Door Number Plate */}
+          <mesh
+            position={[0.0, 0.26, zPos + (zPos > 0 ? 0.035 : -0.035)]}
+            rotation={[0, zPos > 0 ? 0 : Math.PI, 0]}
+          >
+            <planeGeometry args={[0.42, 0.21]} />
+            <meshStandardMaterial
+              map={stockTextures.doorTex}
+              roughness={0.35}
+              polygonOffset
+              polygonOffsetFactor={-1}
+            />
           </mesh>
-          {/* Side Rocker Exhaust Port */}
-          <mesh position={[-0.18, 0.115, zPos + (zPos > 0 ? 0.025 : -0.025)]}>
-            <boxGeometry args={[0.26, 0.04, 0.04]} />
-            <meshStandardMaterial color="#64748b" metalness={0.9} roughness={0.25} />
+          {/* Side Rocker Exhaust Pipe */}
+          <mesh position={[-0.16, 0.112, zPos + (zPos > 0 ? 0.035 : -0.035)]}>
+            <boxGeometry args={[0.28, 0.042, 0.042]} />
+            <meshStandardMaterial color="#94a3b8" metalness={0.9} roughness={0.22} />
           </mesh>
         </group>
       ))}
 
-      {/* Prominent NASCAR Rear Spoiler Blade & Support Struts */}
-      <group position={[-1.14, 0.54, 0]}>
-        <mesh rotation={[0, 0, -0.34]} castShadow>
-          <boxGeometry args={[0.17, 0.032, 0.96]} />
-          <meshPhysicalMaterial color="#0f172a" metalness={0.55} roughness={0.28} clearcoat={0.8} />
+      {/* Wide Swept Stock Car Rear Spoiler Blade & Aluminum Struts */}
+      <group position={[-1.18, 0.525, 0]}>
+        <mesh rotation={[0, 0, -0.38]} castShadow>
+          <boxGeometry args={[0.19, 0.03, 1.02]} />
+          <meshPhysicalMaterial color="#0f172a" metalness={0.55} roughness={0.26} clearcoat={0.85} />
         </mesh>
-        <mesh position={[0.02, 0.02, 0]} rotation={[0, 0, -0.34]}>
-          <boxGeometry args={[0.14, 0.036, 0.92]} />
-          <meshPhysicalMaterial color={color} metalness={0.45} roughness={0.22} clearcoat={1.0} />
+        <mesh position={[0.02, 0.02, 0]} rotation={[0, 0, -0.38]}>
+          <boxGeometry args={[0.15, 0.034, 0.98]} />
+          <meshPhysicalMaterial color={color} metalness={0.46} roughness={0.2} clearcoat={1.0} />
         </mesh>
-        {[-0.3, 0, 0.3].map((zPos, i) => (
+        {[-0.34, -0.11, 0.11, 0.34].map((zPos, i) => (
           <mesh key={`sp-strut-${i}`} position={[0.03, -0.06, zPos]}>
-            <boxGeometry args={[0.05, 0.1, 0.025]} />
-            <meshStandardMaterial color="#94a3b8" metalness={0.85} roughness={0.25} />
+            <boxGeometry args={[0.05, 0.11, 0.024]} />
+            <meshStandardMaterial color="#cbd5e1" metalness={0.88} roughness={0.22} />
           </mesh>
         ))}
       </group>
 
-      {/* Rear Brake / Bumper LED Strip */}
-      <mesh position={[-1.21, 0.29, 0]}>
-        <boxGeometry args={[0.04, 0.065, 0.68]} />
+      {/* Rear Brake / Bumper Tail-Light Bar */}
+      <mesh position={[-1.25, 0.285, 0]}>
+        <boxGeometry args={[0.04, 0.065, 0.72]} />
         <meshStandardMaterial
           ref={rainLightRef}
           color="#ef4444"
@@ -1450,98 +1706,66 @@ const StockCarModel = ({
         />
       </mesh>
 
-      {/* Front Left Wheel (Steerable) */}
-      <group ref={frontLeftSteerRef} position={[0.72, 0.21, 0.48]}>
+      {/* Front Left Wheel (Steerable & Tucked cleanly inside fender flare) */}
+      <group ref={frontLeftSteerRef} position={[0.75, 0.205, 0.46]}>
         <mesh
           ref={(el) => {
             wheelRefs.current[0] = el;
           }}
           rotation={[Math.PI / 2, 0, 0]}
+          material={stockTextures.wheelMats}
           castShadow
         >
-          <cylinderGeometry args={[0.21, 0.21, 0.2, 20]} />
-          <meshStandardMaterial color="#111317" roughness={0.86} metalness={0.08} />
-        </mesh>
-        <mesh rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.135, 0.135, 0.205, 14]} />
-          <meshStandardMaterial color="#facc15" roughness={0.6} />
-        </mesh>
-        <mesh rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.115, 0.115, 0.21, 12]} />
-          <meshStandardMaterial color="#cbd5e1" metalness={0.85} roughness={0.22} />
+          <cylinderGeometry args={[0.205, 0.205, 0.21, 24]} />
         </mesh>
       </group>
 
       {/* Front Right Wheel (Steerable) */}
-      <group ref={frontRightSteerRef} position={[0.72, 0.21, -0.48]}>
+      <group ref={frontRightSteerRef} position={[0.75, 0.205, -0.46]}>
         <mesh
           ref={(el) => {
             wheelRefs.current[1] = el;
           }}
           rotation={[Math.PI / 2, 0, 0]}
+          material={stockTextures.wheelMats}
           castShadow
         >
-          <cylinderGeometry args={[0.21, 0.21, 0.2, 20]} />
-          <meshStandardMaterial color="#111317" roughness={0.86} metalness={0.08} />
-        </mesh>
-        <mesh rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.135, 0.135, 0.205, 14]} />
-          <meshStandardMaterial color="#facc15" roughness={0.6} />
-        </mesh>
-        <mesh rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.115, 0.115, 0.21, 12]} />
-          <meshStandardMaterial color="#cbd5e1" metalness={0.85} roughness={0.22} />
+          <cylinderGeometry args={[0.205, 0.205, 0.21, 24]} />
         </mesh>
       </group>
 
       {/* Rear Left Wheel */}
-      <group position={[-0.72, 0.215, 0.485]}>
+      <group position={[-0.75, 0.21, 0.465]}>
         <mesh
           ref={(el) => {
             wheelRefs.current[2] = el;
           }}
           rotation={[Math.PI / 2, 0, 0]}
+          material={stockTextures.wheelMats}
           castShadow
         >
-          <cylinderGeometry args={[0.215, 0.215, 0.22, 20]} />
-          <meshStandardMaterial color="#111317" roughness={0.86} metalness={0.08} />
-        </mesh>
-        <mesh rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.138, 0.138, 0.225, 14]} />
-          <meshStandardMaterial color="#facc15" roughness={0.6} />
-        </mesh>
-        <mesh rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.118, 0.118, 0.23, 12]} />
-          <meshStandardMaterial color="#cbd5e1" metalness={0.85} roughness={0.22} />
+          <cylinderGeometry args={[0.21, 0.21, 0.225, 24]} />
         </mesh>
       </group>
 
       {/* Rear Right Wheel */}
-      <group position={[-0.72, 0.215, -0.485]}>
+      <group position={[-0.75, 0.21, -0.465]}>
         <mesh
           ref={(el) => {
             wheelRefs.current[3] = el;
           }}
           rotation={[Math.PI / 2, 0, 0]}
+          material={stockTextures.wheelMats}
           castShadow
         >
-          <cylinderGeometry args={[0.215, 0.215, 0.22, 20]} />
-          <meshStandardMaterial color="#111317" roughness={0.86} metalness={0.08} />
-        </mesh>
-        <mesh rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.138, 0.138, 0.225, 14]} />
-          <meshStandardMaterial color="#facc15" roughness={0.6} />
-        </mesh>
-        <mesh rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.118, 0.118, 0.23, 12]} />
-          <meshStandardMaterial color="#cbd5e1" metalness={0.85} roughness={0.22} />
+          <cylinderGeometry args={[0.21, 0.21, 0.225, 24]} />
         </mesh>
       </group>
 
-      {/* NASCAR Draft Slipstream Vortex Ribbons off Rear Spoiler */}
+      {/* Stock Car Draft Slipstream Vortex Ribbons off Rear Spoiler */}
       <group ref={aeroTrailRef} visible={false}>
-        {[-0.44, 0.44].map((zPos, i) => (
-          <mesh key={`trail-${i}`} position={[-2.15, 0.56, zPos]}>
+        {[-0.46, 0.46].map((zPos, i) => (
+          <mesh key={`trail-${i}`} position={[-2.20, 0.56, zPos]}>
             <boxGeometry args={[1.85, 0.02, 0.04]} />
             <meshBasicMaterial color="#38bdf8" transparent opacity={0.42} depthWrite={false} />
           </mesh>
@@ -1751,11 +1975,18 @@ export const GrandPrixRacer = ({
           elapsed < 1.1 ? Math.sin(elapsed * 26 + index * 2.4) * 0.016 * (1 - elapsed / 1.1) : 0;
 
         // Wheel angular velocity & front steering angle scaled by simulation delta
-        const wheelRad = isDaytona ? 0.21 : 0.19;
+        const isGlbWheels = wheelRefs.current[0]?.userData.spinAxis === 'x';
+        const wheelRad = isGlbWheels ? 0.3 : isDaytona ? 0.21 : 0.19;
         raceData.current.wheelSpin -= (speed / (wheelRad * CAR_VISUAL_SCALE)) * simDelta;
         for (let w = 0; w < 4; w++) {
           const wm = wheelRefs.current[w];
-          if (wm) wm.rotation.y = raceData.current.wheelSpin;
+          if (wm) {
+            if (wm.userData.spinAxis === 'x') {
+              wm.rotation.x = -raceData.current.wheelSpin;
+            } else {
+              wm.rotation.y = raceData.current.wheelSpin;
+            }
+          }
         }
         if (frontLeftSteerRef.current) {
           frontLeftSteerRef.current.rotation.y = THREE.MathUtils.damp(
@@ -1951,7 +2182,13 @@ export const GrandPrixRacer = ({
           raceData.current.wheelSpin -= 28 * clampedDelta;
           for (let w = 0; w < 4; w++) {
             const wm = wheelRefs.current[w];
-            if (wm) wm.rotation.y = raceData.current.wheelSpin;
+            if (wm) {
+              if (wm.userData.spinAxis === 'x') {
+                wm.rotation.x = -raceData.current.wheelSpin;
+              } else {
+                wm.rotation.y = raceData.current.wheelSpin;
+              }
+            }
           }
           if (frontLeftSteerRef.current) {
             frontLeftSteerRef.current.rotation.y = THREE.MathUtils.damp(
@@ -2062,6 +2299,7 @@ export const GrandPrixRacer = ({
           {isDaytona ? (
             <StockCarModel
               color={color}
+              index={index}
               rainLightRef={rainLightRef}
               wheelRefs={wheelRefs}
               frontLeftSteerRef={frontLeftSteerRef}
@@ -2070,8 +2308,9 @@ export const GrandPrixRacer = ({
               aeroTrailRef={aeroTrailRef}
             />
           ) : (
-            <FormulaCarModel
+            <MonopostoCarModel
               color={color}
+              index={index}
               drsFlapRef={drsFlapRef}
               rainLightRef={rainLightRef}
               wheelRefs={wheelRefs}
@@ -2084,7 +2323,7 @@ export const GrandPrixRacer = ({
           <TyreSmoke intensityRef={smokeIntensityRef} />
         </group>
 
-        <Billboard position={[0, isDaytona ? 1.98 : 1.82, 0]}>
+        <Billboard position={[0, isDaytona ? 1.82 : 1.66, 0]}>
           <Text
             fontSize={labelFontSize}
             color="#f8fafc"
@@ -2125,8 +2364,6 @@ const InterlagosCircuitScenery = ({
       turf: createTurfTexture(maxAniso),
       waterNormal: createWaterNormalMap(maxAniso),
       checkered: createCheckeredTexture(maxAniso),
-      seatsMain: createGrandstandSeatsTexture(maxAniso, '#15803d', '#facc15'),
-      seatsBlue: createGrandstandSeatsTexture(maxAniso, '#0284c7', '#facc15'),
       catchFence: createCatchFenceTexture(maxAniso),
       brake150: createBrakeMarkerTexture('150', maxAniso),
       brake100: createBrakeMarkerTexture('100', maxAniso),
@@ -2214,12 +2451,8 @@ const InterlagosCircuitScenery = ({
     const drs1 = getCircuitPosition((DRS_ZONE_1_START + 0.015) * totalS, -TRACK_HALF_WIDTH - 1.8);
     const drs2 = getCircuitPosition((DRS_ZONE_2_START + 0.015) * totalS, -TRACK_HALF_WIDTH - 1.8);
 
-    // Reta Oposta Grandstand (Setor G) parallel to back straight, well behind 12.6m barrier
-    const retaOpostaMid = getCircuitPosition(0.325 * totalS, TRACK_HALF_WIDTH + 24);
     // Pedestrian/Sponsor Bridge spanning Reta Oposta with towers strictly outside barriers
     const bridgeOposta = getCircuitPosition(0.265 * totalS, 0);
-    // S do Senna Grandstand outside T1 braking approach (strictly clear of Setor A & T1-T2)
-    const sennaStand = getCircuitPosition(0.056 * totalS, TRACK_HALF_WIDTH + 28);
 
     // Braking distance boards (150m, 100m, 50m) cleanly on outer kerb shoulder
     const brakeBoards = [
@@ -2231,7 +2464,7 @@ const InterlagosCircuitScenery = ({
       { pose: getCircuitPosition(0.398 * totalS, TRACK_HALF_WIDTH + 1.8), label: '50' as const },
     ];
 
-    return { drs1, drs2, retaOpostaMid, bridgeOposta, sennaStand, brakeBoards };
+    return { drs1, drs2, bridgeOposta, brakeBoards };
   }, []);
 
   // Instanced FIA Tecpro / Tire Barrier Stacks inside corner outer barriers
@@ -2355,8 +2588,6 @@ const InterlagosCircuitScenery = ({
     trunkMeshRef.current.computeBoundingSphere();
     crownMeshRef.current.computeBoundingSphere();
   }, []);
-
-  const garageDoorOffsets = useMemo(() => [-48, -28, -8, 12, 32, 52], []);
 
   return (
     <group>
@@ -2490,71 +2721,6 @@ const InterlagosCircuitScenery = ({
       <StartLightGantry lightsCount={lightsCount} isLightsOut={isLightsOut} />
       <StartingGridMarkings total={totalRacers} />
 
-      {/* Setor A: Main Straight Covered Grandstand (Arquibancada Principal along Subida dos Boxes) */}
-      <group position={[18, 13.2, 182]} rotation={[0, 0, 0.054]}>
-        <mesh position={[0, -2.5, 0]} castShadow receiveShadow>
-          <boxGeometry args={[128, 9.0, 16]} />
-          <meshStandardMaterial color="#334155" roughness={0.88} />
-        </mesh>
-        <mesh position={[0, 3.3, -2.2]} rotation={[-0.36, 0, 0]} castShadow receiveShadow>
-          <boxGeometry args={[124, 1.2, 13.5]} />
-          <meshStandardMaterial map={textures.seatsMain} roughness={0.78} />
-        </mesh>
-        {[-54, -27, 0, 27, 54].map((px, i) => (
-          <mesh key={`gs-col-${i}`} position={[px, 6.4, 6.2]} castShadow>
-            <boxGeometry args={[0.9, 9.4, 1.1]} />
-            <meshStandardMaterial color="#e2e8f0" metalness={0.65} roughness={0.35} />
-          </mesh>
-        ))}
-        <mesh position={[0, 11.2, -1.2]} rotation={[0.08, 0, 0]} castShadow>
-          <boxGeometry args={[132, 0.75, 19]} />
-          <meshStandardMaterial color="#f8fafc" roughness={0.45} metalness={0.25} />
-        </mesh>
-        <mesh position={[0, 11.15, -10.4]} rotation={[0.08, 0, 0]}>
-          <boxGeometry args={[132, 0.85, 0.65]} />
-          <meshStandardMaterial color="#16a34a" roughness={0.4} />
-        </mesh>
-      </group>
-
-      {/* Prédio dos Boxes (Interlagos Pit Building & Paddock Complex — clear of Mergulho/Bico de Pato) */}
-      <group position={[12, 12.6, 122.5]} rotation={[0, 0, 0.054]}>
-        <mesh position={[0, -2.5, 0]} receiveShadow>
-          <boxGeometry args={[124, 5.2, 10]} />
-          <meshStandardMaterial color="#475569" roughness={0.9} />
-        </mesh>
-        <mesh position={[0, 2.4, 0]} castShadow receiveShadow>
-          <boxGeometry args={[120, 4.8, 9.2]} />
-          <meshStandardMaterial color="#1e293b" roughness={0.62} metalness={0.28} />
-        </mesh>
-        {garageDoorOffsets.map((gx, idx) => (
-          <mesh key={`gdoor-${idx}`} position={[gx, 1.85, 4.65]}>
-            <boxGeometry args={[14, 3.2, 0.22]} />
-            <meshStandardMaterial color="#0f172a" roughness={0.45} metalness={0.55} />
-          </mesh>
-        ))}
-        <mesh position={[0, 6.2, 0.3]} castShadow>
-          <boxGeometry args={[116, 2.8, 8.6]} />
-          <meshPhysicalMaterial
-            color="#0c4a6e"
-            metalness={0.85}
-            roughness={0.12}
-            clearcoat={0.9}
-          />
-        </mesh>
-        <mesh position={[0, 8.1, 0.8]} castShadow>
-          <boxGeometry args={[122, 0.65, 12.5]} />
-          <meshStandardMaterial color="#f1f5f9" roughness={0.4} metalness={0.3} />
-        </mesh>
-        <mesh position={[0, 8.15, 6.9]}>
-          <boxGeometry args={[122, 0.8, 0.4]} />
-          <meshStandardMaterial color="#15803d" roughness={0.4} />
-        </mesh>
-        <mesh position={[0, 7.65, 6.9]}>
-          <boxGeometry args={[122, 0.25, 0.42]} />
-          <meshStandardMaterial color="#facc15" roughness={0.35} />
-        </mesh>
-      </group>
-
       {/* Muro dos Boxes (Concrete Pit Wall between Main Straight & Pit Lane) */}
       <group position={[24, 13.35, 141.6]} rotation={[0, 0, 0.054]}>
         <mesh position={[0, -0.3, 0]} castShadow receiveShadow>
@@ -2565,7 +2731,6 @@ const InterlagosCircuitScenery = ({
           <boxGeometry args={[146, 0.12, 0.72]} />
           <meshStandardMaterial color="#f8fafc" roughness={0.4} />
         </mesh>
-        {/* Single textured Catch-Fence Ribbon + Instanced Steel Posts */}
         <mesh position={[0, 2.15, 0]}>
           <planeGeometry args={[144, 1.35]} />
           <meshStandardMaterial
@@ -2581,89 +2746,6 @@ const InterlagosCircuitScenery = ({
           <boxGeometry args={[0.1, 1.4, 0.1]} />
           <meshStandardMaterial color="#1e293b" metalness={0.8} roughness={0.3} />
         </instancedMesh>
-        {/* Team Pit Perch / Telemetry Canopies on pit-lane side (-Z) */}
-        {[-60, -36, -12, 12, 36, 60].map((px, idx) => (
-          <group key={`pwall-perch-${idx}`} position={[px, 1.4, -1.25]}>
-            <mesh position={[0, 0.2, 0]} castShadow>
-              <boxGeometry args={[4.2, 1.1, 1.5]} />
-              <meshStandardMaterial color="#0f172a" roughness={0.6} />
-            </mesh>
-            <mesh position={[0, 1.05, 0]}>
-              <boxGeometry args={[4.4, 0.1, 1.7]} />
-              <meshStandardMaterial color="#16a34a" roughness={0.4} />
-            </mesh>
-            <mesh position={[0, 0.55, -0.7]}>
-              <boxGeometry args={[3.6, 0.42, 0.08]} />
-              <meshStandardMaterial color="#0284c7" emissive="#0284c7" emissiveIntensity={0.6} />
-            </mesh>
-          </group>
-        ))}
-      </group>
-
-      {/* Torre de Controle de Interlagos (Race Control Timing Tower near Pit Exit) */}
-      <group position={[88, 15.1, 122.5]}>
-        <mesh position={[0, 8.5, 0]} castShadow receiveShadow>
-          <cylinderGeometry args={[2.3, 2.8, 19, 12]} />
-          <meshStandardMaterial color="#e2e8f0" roughness={0.55} metalness={0.2} />
-        </mesh>
-        <mesh position={[0, 14.5, 0]} castShadow>
-          <cylinderGeometry args={[4.4, 3.8, 2.8, 16]} />
-          <meshPhysicalMaterial color="#0369a1" metalness={0.85} roughness={0.14} clearcoat={0.9} />
-        </mesh>
-        <mesh position={[0, 17.6, 0]} castShadow>
-          <cylinderGeometry args={[5.2, 4.6, 2.4, 16]} />
-          <meshStandardMaterial color="#1e293b" roughness={0.45} metalness={0.45} />
-        </mesh>
-        <mesh position={[0, 19.3, 0]} castShadow>
-          <cylinderGeometry args={[5.6, 5.6, 0.8, 16]} />
-          <meshStandardMaterial color="#f8fafc" roughness={0.35} />
-        </mesh>
-        <mesh position={[0, 23.0, 0]}>
-          <cylinderGeometry args={[0.14, 0.28, 7.2, 8]} />
-          <meshStandardMaterial color="#ef4444" metalness={0.7} roughness={0.3} />
-        </mesh>
-      </group>
-
-      {/* Setor G: Reta Oposta Covered Grandstand */}
-      <group
-        position={[landmarks.retaOpostaMid.x, landmarks.retaOpostaMid.y - 0.5, landmarks.retaOpostaMid.z]}
-        rotation={[0, landmarks.retaOpostaMid.angle, 0]}
-      >
-        <mesh position={[0, -0.5, 0]} castShadow receiveShadow>
-          <boxGeometry args={[86, 9.0, 13]} />
-          <meshStandardMaterial color="#334155" roughness={0.88} />
-        </mesh>
-        <mesh position={[0, 4.8, -2.5]} rotation={[-0.32, 0, 0]} castShadow>
-          <boxGeometry args={[82, 1.0, 9.5]} />
-          <meshStandardMaterial map={textures.seatsBlue} roughness={0.75} />
-        </mesh>
-        <mesh position={[0, 8.6, 0]} castShadow>
-          <boxGeometry args={[88, 0.6, 15]} />
-          <meshStandardMaterial color="#f8fafc" roughness={0.45} metalness={0.25} />
-        </mesh>
-        <mesh position={[0, 8.6, -7.4]}>
-          <boxGeometry args={[88, 0.7, 0.4]} />
-          <meshStandardMaterial color="#eab308" roughness={0.4} />
-        </mesh>
-      </group>
-
-      {/* Arquibancada S do Senna (Outside T1 Braking Approach — completely clear of T1 & T2) */}
-      <group
-        position={[landmarks.sennaStand.x, landmarks.sennaStand.y - 0.5, landmarks.sennaStand.z]}
-        rotation={[0, landmarks.sennaStand.angle, 0]}
-      >
-        <mesh position={[0, -0.5, 0]} castShadow receiveShadow>
-          <boxGeometry args={[52, 8.8, 12]} />
-          <meshStandardMaterial color="#334155" roughness={0.88} />
-        </mesh>
-        <mesh position={[0, 4.4, -2.2]} rotation={[-0.32, 0, 0]} castShadow>
-          <boxGeometry args={[48, 0.9, 8.5]} />
-          <meshStandardMaterial map={textures.seatsMain} roughness={0.78} />
-        </mesh>
-        <mesh position={[0, 7.8, 0]} castShadow>
-          <boxGeometry args={[54, 0.55, 13.5]} />
-          <meshStandardMaterial color="#f1f5f9" roughness={0.45} />
-        </mesh>
       </group>
 
       {/* Overhead Sponsor / Pedestrian Bridge spanning Reta Oposta (towers outside 12.6m barriers) */}
@@ -2720,15 +2802,25 @@ const InterlagosCircuitScenery = ({
         );
       })}
 
-      {/* Instanced Atlantic Forest Trees */}
-      <instancedMesh ref={trunkMeshRef} args={[undefined, undefined, treeCount]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.22, 0.38, 2.6, 7]} />
-        <meshStandardMaterial color="#452719" roughness={0.95} />
-      </instancedMesh>
-      <instancedMesh ref={crownMeshRef} args={[undefined, undefined, treeCount]} castShadow receiveShadow>
-        <coneGeometry args={[2.2, 4.9, 7]} />
-        <meshStandardMaterial color="#166534" roughness={0.88} />
-      </instancedMesh>
+      {/* Downloaded CC0 Grandstands, Pit Complex, Towers, Cameras & Atlantic Forest */}
+      <ModelErrorBoundary fallback={null}>
+        <Suspense
+          fallback={
+            <group>
+              <instancedMesh ref={trunkMeshRef} args={[undefined, undefined, treeCount]} castShadow receiveShadow>
+                <cylinderGeometry args={[0.22, 0.38, 2.6, 7]} />
+                <meshStandardMaterial color="#452719" roughness={0.95} />
+              </instancedMesh>
+              <instancedMesh ref={crownMeshRef} args={[undefined, undefined, treeCount]} castShadow receiveShadow>
+                <coneGeometry args={[2.2, 4.9, 7]} />
+                <meshStandardMaterial color="#166534" roughness={0.88} />
+              </instancedMesh>
+            </group>
+          }
+        >
+          <CC0InterlagosSceneryProps />
+        </Suspense>
+      </ModelErrorBoundary>
     </group>
   );
 };
@@ -2756,10 +2848,7 @@ const DaytonaCircuitScenery = ({
       waterNormal: createWaterNormalMap(maxAniso),
       checkered: createCheckeredTexture(maxAniso),
       catchFence: createCatchFenceTexture(maxAniso),
-      turfEmblem: createDaytonaTurfEmblemTexture(maxAniso),
-      seatsBlue: createGrandstandSeatsTexture(maxAniso, '#0284c7', '#facc15'),
-      seatsRed: createGrandstandSeatsTexture(maxAniso, '#dc2626', '#f8fafc'),
-      seatsGold: createGrandstandSeatsTexture(maxAniso, '#eab308', '#0284c7'),
+      turfEmblem: createSuperOvalTurfEmblemTexture(maxAniso),
     };
   }, [maxAniso]);
 
@@ -2877,34 +2966,6 @@ const DaytonaCircuitScenery = ({
     crownMeshRef.current.computeBoundingSphere();
   }, []);
 
-  const floodlightPositions: [number, number, number][] = useMemo(
-    () => [
-      [-135, 0, 194],
-      [-45, 0, 208],
-      [45, 0, 208],
-      [135, 0, 194],
-      [298, 0, 0],
-      [135, 0, -152],
-      [-135, 0, -152],
-      [-298, 0, 0],
-    ],
-    []
-  );
-
-  // Curved Pit Wall & Pit Boxes following the inside arc of Daytona Infield Pit Road
-  const pitBoxes = useMemo(
-    () => [
-      { x: -72, z: 100.5, rot: -0.18 },
-      { x: -48, z: 103.5, rot: -0.12 },
-      { x: -24, z: 105.5, rot: -0.05 },
-      { x: 0, z: 106.2, rot: 0 },
-      { x: 24, z: 105.5, rot: 0.05 },
-      { x: 48, z: 103.5, rot: 0.12 },
-      { x: 72, z: 100.5, rot: 0.18 },
-    ],
-    []
-  );
-
   return (
     <group>
       {/* Flat Florida Coastal Speedbowl Terrain */}
@@ -3009,7 +3070,7 @@ const DaytonaCircuitScenery = ({
         />
       </mesh>
 
-      {/* Curved Daytona Infield Pit Wall & Team Pit Boxes */}
+      {/* Curved Daytona Infield Pit Wall */}
       <group>
         {[
           { x: -58, z: 103.8, rot: -0.15, len: 58 },
@@ -3027,103 +3088,27 @@ const DaytonaCircuitScenery = ({
             </mesh>
           </group>
         ))}
-        {pitBoxes.map((pb, i) => (
-          <group key={`nascar-pit-${i}`} position={[pb.x, 0.9, pb.z - 2.6]} rotation={[0, pb.rot, 0]}>
-            <mesh position={[0, 0.25, 0]} castShadow>
-              <boxGeometry args={[6.4, 2.2, 2.4]} />
-              <meshStandardMaterial color="#0f172a" roughness={0.65} />
-            </mesh>
-            <mesh position={[0, 1.45, 0]}>
-              <boxGeometry args={[6.8, 0.16, 2.8]} />
-              <meshStandardMaterial color={i % 2 === 0 ? '#0284c7' : '#eab308'} roughness={0.4} />
-            </mesh>
-          </group>
-        ))}
       </group>
 
-      {/* Daytona NASCAR Scoring Pylon Tower (Infield beside Lake Lloyd) */}
-      <group position={[92, 0, 46]}>
-        <mesh position={[0, 14, 0]} castShadow>
-          <boxGeometry args={[3.6, 28, 3.6]} />
-          <meshStandardMaterial color="#0f172a" metalness={0.65} roughness={0.3} />
-        </mesh>
-        {[6, 10, 14, 18, 22].map((py, idx) => (
-          <mesh key={`pylon-led-${idx}`} position={[0, py, 0]}>
-            <boxGeometry args={[3.85, 1.4, 3.85]} />
-            <meshStandardMaterial
-              color="#020617"
-              emissive={idx === 4 ? '#facc15' : '#ef4444'}
-              emissiveIntensity={idx === 4 ? 1.5 : 0.85}
-            />
-          </mesh>
-        ))}
-        <mesh position={[0, 29.5, 0]}>
-          <cylinderGeometry args={[0.2, 0.45, 5, 8]} />
-          <meshStandardMaterial color="#f8fafc" metalness={0.7} roughness={0.25} />
-        </mesh>
-      </group>
-
-      {/* 3-Wing Curved Daytona Tri-Oval Grandstand Stadium (World Center of Racing) */}
-      {[
-        { x: 0, z: 192, rotY: 0, w: 146 },
-        { x: -124, z: 166, rotY: -0.28, w: 104 },
-        { x: 124, z: 166, rotY: 0.28, w: 104 },
-      ].map((wing, wIdx) => (
-        <group key={`daytona-wing-${wIdx}`} position={[wing.x, 0, wing.z]} rotation={[0, wing.rotY, 0]}>
-          <mesh position={[0, 6.5, 6]} castShadow receiveShadow>
-            <boxGeometry args={[wing.w, 13, 28]} />
-            <meshStandardMaterial color="#334155" roughness={0.88} />
-          </mesh>
-          <mesh position={[0, 9.5, -5.5]} rotation={[-0.42, 0, 0]} castShadow receiveShadow>
-            <boxGeometry args={[wing.w - 4, 1.5, 18]} />
-            <meshStandardMaterial map={textures.seatsBlue} roughness={0.76} />
-          </mesh>
-          <mesh position={[0, 15.8, 3.5]} rotation={[-0.44, 0, 0]} castShadow receiveShadow>
-            <boxGeometry args={[wing.w - 4, 1.5, 17]} />
-            <meshStandardMaterial map={textures.seatsRed} roughness={0.76} />
-          </mesh>
-          <mesh position={[0, 22.0, 12.2]} rotation={[-0.44, 0, 0]} castShadow receiveShadow>
-            <boxGeometry args={[wing.w - 4, 1.5, 14]} />
-            <meshStandardMaterial map={textures.seatsGold} roughness={0.76} />
-          </mesh>
-          <mesh position={[0, 27.6, 17.5]} castShadow>
-            <boxGeometry args={[wing.w * 0.78, 5.2, 9.5]} />
-            <meshPhysicalMaterial color="#0c4a6e" metalness={0.85} roughness={0.14} clearcoat={0.95} />
-          </mesh>
-          <mesh position={[0, 31.2, 14.5]} rotation={[0.06, 0, 0]} castShadow>
-            <boxGeometry args={[wing.w + 2, 0.9, 20]} />
-            <meshStandardMaterial color="#f1f5f9" roughness={0.4} metalness={0.35} />
-          </mesh>
-          <mesh position={[0, 30.8, 4.4]}>
-            <boxGeometry args={[wing.w + 2, 1.1, 0.7]} />
-            <meshStandardMaterial color="#0369a1" roughness={0.4} />
-          </mesh>
-        </group>
-      ))}
-
-      {/* Stadium Floodlight Masts around the Oval */}
-      {floodlightPositions.map(([fx, fy, fz], idx) => (
-        <group key={`fl-${idx}`} position={[fx, fy, fz]}>
-          <mesh position={[0, 19, 0]} castShadow>
-            <cylinderGeometry args={[0.35, 0.65, 38, 8]} />
-            <meshStandardMaterial color="#94a3b8" metalness={0.75} roughness={0.3} />
-          </mesh>
-          <mesh position={[0, 38, 0]}>
-            <boxGeometry args={[5.2, 2.1, 0.9]} />
-            <meshStandardMaterial color="#f8fafc" emissive="#fef9c3" emissiveIntensity={0.65} />
-          </mesh>
-        </group>
-      ))}
-
-      {/* Instanced Florida Palms & Coastal Trees */}
-      <instancedMesh ref={trunkMeshRef} args={[undefined, undefined, treeCount]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.18, 0.34, 3.6, 7]} />
-        <meshStandardMaterial color="#5c4033" roughness={0.95} />
-      </instancedMesh>
-      <instancedMesh ref={crownMeshRef} args={[undefined, undefined, treeCount]} castShadow receiveShadow>
-        <coneGeometry args={[2.5, 3.8, 7]} />
-        <meshStandardMaterial color="#15803d" roughness={0.85} />
-      </instancedMesh>
+      {/* Downloaded CC0 Grandstands, Pit Garages, Scoring Tower, Floodlights & Florida Palms */}
+      <ModelErrorBoundary fallback={null}>
+        <Suspense
+          fallback={
+            <group>
+              <instancedMesh ref={trunkMeshRef} args={[undefined, undefined, treeCount]} castShadow receiveShadow>
+                <cylinderGeometry args={[0.18, 0.34, 3.6, 7]} />
+                <meshStandardMaterial color="#5c4033" roughness={0.95} />
+              </instancedMesh>
+              <instancedMesh ref={crownMeshRef} args={[undefined, undefined, treeCount]} castShadow receiveShadow>
+                <coneGeometry args={[2.5, 3.8, 7]} />
+                <meshStandardMaterial color="#15803d" roughness={0.85} />
+              </instancedMesh>
+            </group>
+          }
+        >
+          <CC0DaytonaSceneryProps />
+        </Suspense>
+      </ModelErrorBoundary>
     </group>
   );
 };

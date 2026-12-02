@@ -17,23 +17,53 @@ import {
 } from './trackCircuit';
 import { LiveRacerTelemetry } from './raceSimulation';
 
-export type ManualCameraMode = 'auto' | 'photofinish' | 'action' | 'bumper' | 'rear' | 'trackside' | 'helicopter' | 'tv';
+export type F1CameraMode = 'tcam' | 'rearwing' | 'tvpod' | 'trackside' | 'helicopter';
+export type NascarCameraMode = 'roof' | 'bumperpack' | 'rearbumper' | 'wallcam' | 'blimp';
+
+export type ManualCameraMode = 'auto' | 'photofinish' | F1CameraMode | NascarCameraMode;
+
 export type ActiveBroadcastAngle =
   | 'idle'
   | 'grid'
   | 'photofinish'
-  | 'action'
-  | 'bumper'
-  | 'rear'
-  | 'trackside'
-  | 'helicopter'
-  | 'tv'
-  | 'finish';
+  | 'finish'
+  | F1CameraMode
+  | NascarCameraMode;
 
-// Pre-allocated vectors at module scope to prevent GC churn in 60fps loop
+// Pre-allocated vectors & quaternions at module scope to prevent GC churn in 60fps loop
 const _desiredCamPos = new THREE.Vector3();
 const _desiredLookAt = new THREE.Vector3();
 const _carWorldPos = new THREE.Vector3();
+const _camRight = new THREE.Vector3();
+const _toCar = new THREE.Vector3();
+const _upAxis = new THREE.Vector3(0, 1, 0);
+const _yawQuat = new THREE.Quaternion();
+const _bankPitchEuler = new THREE.Euler(0, 0, 0, 'XYZ');
+const _bankPitchQuat = new THREE.Quaternion();
+const _carQuat = new THREE.Quaternion();
+const _carBasePos = new THREE.Vector3();
+
+function isForwardOnboardAngle(angle: ActiveBroadcastAngle): boolean {
+  return angle === 'tcam' || angle === 'roof' || angle === 'bumperpack';
+}
+
+function isRearOnboardAngle(angle: ActiveBroadcastAngle): boolean {
+  return angle === 'rearwing' || angle === 'rearbumper';
+}
+
+function isChassisOnboardAngle(angle: ActiveBroadcastAngle): boolean {
+  return (
+    angle === 'tcam' ||
+    angle === 'rearwing' ||
+    angle === 'roof' ||
+    angle === 'bumperpack' ||
+    angle === 'rearbumper'
+  );
+}
+
+function setCarLocalPoint(out: THREE.Vector3, lx: number, ly: number, lz: number) {
+  out.set(lx, ly, lz).applyQuaternion(_carQuat).add(_carBasePos);
+}
 
 export const RaceCameraAndAudio = ({
   isSpinning,
@@ -75,8 +105,10 @@ export const RaceCameraAndAudio = ({
 
   const activeAngleRef = useRef<ActiveBroadcastAngle>('idle');
   const activeDriverIdRef = useRef<string | null>(null);
-  const lastSwitchTimeRef = useRef(0);
-  const nextCutIntervalRef = useRef(3.2);
+  const lastAngleSwitchTimeRef = useRef(0);
+  const nextAngleCutIntervalRef = useRef(3.2);
+  const lastDriverSwitchTimeRef = useRef(0);
+  const nextDriverCutIntervalRef = useRef(2.4);
   const raceLaunchTimeRef = useRef<number | null>(null);
   const hasInitializedLaunchCutRef = useRef(false);
   const tracksidePosRef = useRef(new THREE.Vector3(60, 18.5, 170));
@@ -155,13 +187,13 @@ export const RaceCameraAndAudio = ({
         camera.lookAt(currentLookAt.current);
         stopRaceAudio();
       } else {
-        // Active race director, finish-line winner hold, replay, or manual override
+        // Active race director, finish-line photo-finish, replay, or manual camera override
         const totalRaceDist = TOTAL_LAPS * perimeter;
         const leaderDist = sortedCars[0]?.totalDistance || 0;
         const leaderProgress = leaderDist / totalRaceDist;
         const leaderDistToFinish = totalRaceDist - leaderDist;
-        // Only switch to the elevated Finish/Photo-Finish camera once cars clear the final corner (Junção / Turn 4)
-        // and have an unobstructed line-of-sight up the final straight.
+
+        // Switch to elevated Finish/Photo-Finish camera once cars clear the final corner
         const photoFinishVisibleDist = isDaytona ? 195 : 158;
         const areCarsVisibleFromLine = leaderDistToFinish <= photoFinishVisibleDist;
         const isFinalApproach =
@@ -169,88 +201,69 @@ export const RaceCameraAndAudio = ({
           manualCamera === 'auto' &&
           !areCarsVisibleFromLine &&
           leaderDistToFinish <= (isDaytona ? 340 : 380);
-        const isFinishLineShot = !isReplayActive && manualCamera === 'auto' && areCarsVisibleFromLine;
+
+        // Live race ALWAYS transitions to Photo-Finish when cars enter the final straight,
+        // even if the user had a manual camera angle active!
+        const isLiveFinishLineShot = !isReplayActive && startPhase === 'racing' && areCarsVisibleFromLine;
+
+        const defaultCategoryAction: ActiveBroadcastAngle = isDaytona ? 'roof' : 'tvpod';
 
         if (!hasInitializedLaunchCutRef.current && (startPhase === 'racing' || isReplayActive)) {
           hasInitializedLaunchCutRef.current = true;
-          lastSwitchTimeRef.current = simElapsed;
-          nextCutIntervalRef.current = 3.0;
+          lastAngleSwitchTimeRef.current = simElapsed;
+          nextAngleCutIntervalRef.current = 3.0;
+          lastDriverSwitchTimeRef.current = simElapsed;
+          nextDriverCutIntervalRef.current = 2.2;
+          if (!focusedDriverId) {
+            activeDriverIdRef.current =
+              (isReplayActive ? expectedWinnerId : undefined) || sortedCars[0]?.id || null;
+          }
           if (manualCamera === 'auto') {
-            activeDriverIdRef.current = expectedWinnerId || sortedCars[0]?.id || null;
             const initAngle: ActiveBroadcastAngle =
-              isReplayActive && areCarsVisibleFromLine ? 'photofinish' : 'action';
+              isReplayActive && areCarsVisibleFromLine ? 'photofinish' : defaultCategoryAction;
             recentAnglesRef.current = [initAngle];
+            activeAngleRef.current = initAngle;
           }
         }
 
-        let chosenAngle: ActiveBroadcastAngle = activeAngleRef.current;
-        if (manualCamera !== 'auto') {
-          chosenAngle = manualCamera;
-        } else if (isReplayActive) {
-          chosenAngle = areCarsVisibleFromLine ? 'photofinish' : 'action';
-          const officialWinnerCar =
-            (expectedWinnerId ? sortedCars.find((c) => c.id === expectedWinnerId) : undefined) || sortedCars[0];
-          if (!focusedDriverId && officialWinnerCar) {
-            activeDriverIdRef.current = officialWinnerCar.id;
-          }
-        } else if (isFinishLineShot) {
+        // 1. Determine Camera Angle (Category-Exclusive + Live Auto Photo-Finish Override)
+        let chosenAngle: ActiveBroadcastAngle =
+          activeAngleRef.current === 'idle' || activeAngleRef.current === 'grid'
+            ? defaultCategoryAction
+            : activeAngleRef.current;
+
+        if (isLiveFinishLineShot) {
           chosenAngle = 'finish';
-          const officialWinnerCar =
-            (expectedWinnerId && leaderDistToFinish <= 100
-              ? sortedCars.find((c) => c.id === expectedWinnerId)
-              : undefined) || sortedCars[0];
-          if (!focusedDriverId && officialWinnerCar) {
-            activeDriverIdRef.current = officialWinnerCar.id;
-          }
+        } else if (manualCamera !== 'auto') {
+          chosenAngle = manualCamera as ActiveBroadcastAngle;
+        } else if (isReplayActive) {
+          chosenAngle = areCarsVisibleFromLine ? 'photofinish' : defaultCategoryAction;
         } else if (isFinalApproach) {
-          chosenAngle = 'action';
-          if (!focusedDriverId && sortedCars[0]) {
-            activeDriverIdRef.current = sortedCars[0].id;
-          }
-        } else if (simElapsed - lastSwitchTimeRef.current > nextCutIntervalRef.current) {
-          lastSwitchTimeRef.current = simElapsed;
-
-          // Pick focus driver if not locked manually (prioritize active P1/P2/P3 lead battles)
-          if (!focusedDriverId && sortedCars.length > 0) {
-            const p1p2Gap = sortedCars.length > 1 ? sortedCars[0].totalDistance - sortedCars[1].totalDistance : 999;
-            const p2p3Gap = sortedCars.length > 2 ? sortedCars[1].totalDistance - sortedCars[2].totalDistance : 999;
-            const activeAttacker = sortedCars.find(
-              (c, idx) => idx <= 3 && (c.battleState === 'SIDE_BY_SIDE' || c.battleState === 'PULL_OUT')
-            );
-
-            if (leaderProgress > 0.66) {
-              // Final-lap battle: stay locked on the lead fight (P2 attacking P1 or P1 defending)
-              activeDriverIdRef.current =
-                p1p2Gap < 22 && Math.random() < 0.65 && sortedCars[1]
-                  ? sortedCars[1].id
-                  : sortedCars[0].id;
-            } else if (activeAttacker) {
-              activeDriverIdRef.current = activeAttacker.id;
-            } else if (p1p2Gap < 22 && sortedCars[1]) {
-              activeDriverIdRef.current = Math.random() < 0.62 ? sortedCars[1].id : sortedCars[0].id;
-            } else if (p2p3Gap < 18 && sortedCars[2]) {
-              activeDriverIdRef.current = Math.random() < 0.5 ? sortedCars[2].id : sortedCars[1].id;
-            } else {
-              activeDriverIdRef.current = sortedCars[0].id;
-            }
-          }
+          chosenAngle = isDaytona ? 'bumperpack' : 'tvpod';
+        } else if (simElapsed - lastAngleSwitchTimeRef.current > nextAngleCutIntervalRef.current) {
+          lastAngleSwitchTimeRef.current = simElapsed;
 
           const currentFocusCar =
             sortedCars.find((c) => c.id === (focusedDriverId || activeDriverIdRef.current)) || sortedCars[0];
           const focusIdx = sortedCars.findIndex((c) => c.id === currentFocusCar?.id);
+          const p1p2Close =
+            sortedCars.length > 1 && sortedCars[0].totalDistance - sortedCars[1].totalDistance < 26;
 
-          // Context-aware TV director angle selection
-          const candidates: ActiveBroadcastAngle[] = ['action', 'trackside', 'tv', 'helicopter'];
+          const candidates: ActiveBroadcastAngle[] = isDaytona
+            ? ['roof', 'wallcam', 'blimp', 'bumperpack']
+            : ['tvpod', 'trackside', 'helicopter', 'tcam'];
+
           if (
             currentFocusCar?.drsActive ||
             currentFocusCar?.inSlipstream ||
             currentFocusCar?.battleState === 'SIDE_BY_SIDE' ||
+            currentFocusCar?.battleState === 'PULL_OUT' ||
             focusIdx > 0
           ) {
-            candidates.push('bumper', 'action');
+            candidates.push(isDaytona ? 'bumperpack' : 'tcam', isDaytona ? 'roof' : 'tvpod');
           }
-          if (focusIdx === 0 && sortedCars.length > 1 && sortedCars[0].totalDistance - sortedCars[1].totalDistance < 26) {
-            candidates.push('rear');
+          if (focusIdx === 0 && p1p2Close) {
+            candidates.push(isDaytona ? 'rearbumper' : 'rearwing');
           }
 
           const filtered = candidates.filter(
@@ -262,25 +275,94 @@ export const RaceCameraAndAudio = ({
           recentAnglesRef.current.push(chosenAngle);
           if (recentAnglesRef.current.length > 3) recentAnglesRef.current.shift();
 
-          nextCutIntervalRef.current =
-            chosenAngle === 'bumper' || chosenAngle === 'rear'
-              ? 2.2 + Math.random() * 0.9
-              : 2.8 + Math.random() * 1.2;
+          nextAngleCutIntervalRef.current =
+            isForwardOnboardAngle(chosenAngle) || isRearOnboardAngle(chosenAngle)
+              ? 2.4 + Math.random() * 1.0
+              : 2.9 + Math.random() * 1.3;
 
-          if (chosenAngle === 'trackside' && currentFocusCar) {
-            const aheadPose = getCircuitPosition(currentFocusCar.totalDistance + 34, 0, trackStyle);
+          if ((chosenAngle === 'trackside' || chosenAngle === 'wallcam') && currentFocusCar) {
+            const aheadPose = getCircuitPosition(currentFocusCar.totalDistance + 36, 0, trackStyle);
             const side = Math.random() > 0.5 ? 1 : -1;
-            const lateralOff = isDaytona ? side * (halfW + 3.0) : side * 15.5;
+            const lateralOff = isDaytona ? side * (halfW + 2.6) : side * 15.5;
             const tripodY = isDaytona
               ? side > 0
-                ? aheadPose.y + halfW * Math.sin(aheadPose.bankAngle) + 3.6
-                : 3.4
+                ? aheadPose.y + halfW * Math.sin(aheadPose.bankAngle) + 3.4
+                : 3.1
               : aheadPose.y + 3.8 + Math.random() * 1.2;
             tracksidePosRef.current.set(
               aheadPose.x + aheadPose.nx * lateralOff * Math.cos(aheadPose.bankAngle),
               tripodY,
               aheadPose.z + aheadPose.nz * lateralOff * Math.cos(aheadPose.bankAngle)
             );
+          }
+        }
+
+        // 2. Persistent Lead-Battle Director (ALWAYS runs when no specific driver is manually locked,
+        //    EVEN IF the user selected a manual camera angle like T-Cam, Roof Cam, Bumper Pack, etc.!)
+        if (!focusedDriverId && sortedCars.length > 0) {
+          if (isReplayActive) {
+            const officialWinnerCar =
+              (expectedWinnerId ? sortedCars.find((c) => c.id === expectedWinnerId) : undefined) || sortedCars[0];
+            if (officialWinnerCar) {
+              activeDriverIdRef.current = officialWinnerCar.id;
+            }
+          } else if (isLiveFinishLineShot) {
+            const officialWinnerCar =
+              (expectedWinnerId && leaderDistToFinish <= 105
+                ? sortedCars.find((c) => c.id === expectedWinnerId)
+                : undefined) || sortedCars[0];
+            if (officialWinnerCar) {
+              activeDriverIdRef.current = officialWinnerCar.id;
+            }
+          } else if (startPhase === 'racing') {
+            const p1 = sortedCars[0];
+            const p2 = sortedCars.length > 1 ? sortedCars[1] : null;
+            const p3 = sortedCars.length > 2 ? sortedCars[2] : null;
+            const p1p2Gap = p2 ? p1.totalDistance - p2.totalDistance : 999;
+            const p2p3Gap = p3 ? p2!.totalDistance - p3.totalDistance : 999;
+            const activeLeadAttacker = sortedCars.find(
+              (c, idx) => idx <= 2 && (c.battleState === 'SIDE_BY_SIDE' || c.battleState === 'PULL_OUT')
+            );
+
+            const currentlyTrackedIdx = sortedCars.findIndex((c) => c.id === activeDriverIdRef.current);
+            const trackedFellOutOfTop3 = currentlyTrackedIdx === -1 || currentlyTrackedIdx > 2;
+            const directorTimerElapsed =
+              simElapsed - lastDriverSwitchTimeRef.current > nextDriverCutIntervalRef.current;
+
+            if (!activeDriverIdRef.current || trackedFellOutOfTop3 || directorTimerElapsed) {
+              lastDriverSwitchTimeRef.current = simElapsed;
+              nextDriverCutIntervalRef.current =
+                p1p2Gap < 14 || activeLeadAttacker ? 1.9 + Math.random() * 0.7 : 2.5 + Math.random() * 1.0;
+
+              if (isRearOnboardAngle(chosenAngle) && p2 && p1p2Gap < 28) {
+                // Rear cameras look backward: lock onto P1 so P2 charging in slipstream fills the view
+                activeDriverIdRef.current = p1.id;
+              } else if (isForwardOnboardAngle(chosenAngle) && p2 && p1p2Gap < 26) {
+                // Front onboard cameras look forward: favor P2 attacking P1 so the leader is visible right ahead
+                if (activeLeadAttacker && activeLeadAttacker.id !== p1.id) {
+                  activeDriverIdRef.current = activeLeadAttacker.id;
+                } else {
+                  activeDriverIdRef.current = Math.random() < 0.72 ? p2.id : p1.id;
+                }
+              } else if (leaderProgress > 0.65) {
+                // Final-lap battle: focus on P1/P2 duel
+                if (activeLeadAttacker) {
+                  activeDriverIdRef.current = activeLeadAttacker.id;
+                } else if (p1p2Gap < 22 && p2) {
+                  activeDriverIdRef.current = Math.random() < 0.58 ? p2.id : p1.id;
+                } else {
+                  activeDriverIdRef.current = p1.id;
+                }
+              } else if (activeLeadAttacker) {
+                activeDriverIdRef.current = activeLeadAttacker.id;
+              } else if (p1p2Gap < 24 && p2) {
+                activeDriverIdRef.current = Math.random() < 0.55 ? p2.id : p1.id;
+              } else if (p2p3Gap < 16 && p3) {
+                activeDriverIdRef.current = Math.random() < 0.5 ? p3.id : p2!.id;
+              } else {
+                activeDriverIdRef.current = p1.id;
+              }
+            }
           }
         }
 
@@ -321,24 +403,30 @@ export const RaceCameraAndAudio = ({
             sector: 1,
           };
 
-        // True chassis heading for onboard/rear T-cams; slightly yaw-damped heading for chase cam
+        // True chassis heading & exact bank/pitch quaternion matching GrandPrixRacer hierarchy
         const chaseHeading = targetCar.trackAngle + targetCar.yawAngle * 0.45;
         const dx = Math.cos(targetCar.angle);
         const dz = -Math.sin(targetCar.angle);
         const cdx = Math.cos(chaseHeading);
         const cdz = -Math.sin(chaseHeading);
 
-        // If user is in manual trackside and car passed far away, re-anchor tripod ahead
-        if (chosenAngle === 'trackside') {
+        _carBasePos.set(targetCar.x, targetCar.y + 0.012, targetCar.z);
+        _yawQuat.setFromAxisAngle(_upAxis, targetCar.angle);
+        _bankPitchEuler.set(-(targetCar.bankAngle || 0), 0, targetCar.pitchAngle || 0, 'XYZ');
+        _bankPitchQuat.setFromEuler(_bankPitchEuler);
+        _carQuat.multiplyQuaternions(_yawQuat, _bankPitchQuat);
+
+        // Re-anchor trackside / wall tripod ahead if car passed far away
+        if (chosenAngle === 'trackside' || chosenAngle === 'wallcam') {
           _carWorldPos.set(targetCar.x, targetCar.y + 1, targetCar.z);
           if (tracksidePosRef.current.distanceTo(_carWorldPos) > 78) {
             const aheadPose = getCircuitPosition(targetCar.totalDistance + 36, 0, trackStyle);
             const side = Math.floor(targetCar.totalDistance / 80) % 2 === 0 ? 1 : -1;
-            const lateralOff = isDaytona ? side * (halfW + 3.0) : side * 15.5;
+            const lateralOff = isDaytona ? side * (halfW + 2.6) : side * 15.5;
             const tripodY = isDaytona
               ? side > 0
-                ? aheadPose.y + halfW * Math.sin(aheadPose.bankAngle) + 3.6
-                : 3.4
+                ? aheadPose.y + halfW * Math.sin(aheadPose.bankAngle) + 3.4
+                : 3.1
               : aheadPose.y + 4.0;
             tracksidePosRef.current.set(
               aheadPose.x + aheadPose.nx * lateralOff * Math.cos(aheadPose.bankAngle),
@@ -363,8 +451,6 @@ export const RaceCameraAndAudio = ({
         switch (chosenAngle) {
           case 'photofinish':
           case 'finish': {
-            // Elevated unobstructed broadcast camera positioned ahead of the checkered line inside the track corridor:
-            // stays above all barriers/slopes and cleanly below the 6.67m gantry pod so climbing cars are never occluded.
             const fp = getCircuitPosition(0, 0, trackStyle);
             const isPhoto = chosenAngle === 'photofinish';
             const distToLine = totalRaceDist - targetCar.totalDistance;
@@ -385,7 +471,7 @@ export const RaceCameraAndAudio = ({
               fp.z + fp.tz * aheadOffset + fp.nz * lateralOffset
             );
 
-            // Frame both P1 & P2 together when racing close up the final hill/straight
+            // Frame both P1 & P2 together when racing close up the final straight
             const secondCar = sortedCars[1];
             const packWeighted =
               secondCar && Math.abs(targetCar.totalDistance - secondCar.totalDistance) < 28 && targetCar.id === sortedCars[0]?.id;
@@ -393,7 +479,6 @@ export const RaceCameraAndAudio = ({
             const focusY = packWeighted ? THREE.MathUtils.lerp(targetCar.y, secondCar.y, 0.28) : targetCar.y;
             const focusZ = packWeighted ? THREE.MathUtils.lerp(targetCar.z, secondCar.z, 0.28) : targetCar.z;
 
-            // Near the checkered line, bias slightly toward the finish strip so nose-to-line alignment is unmistakable
             const lineBias = !pastLine && distToLine < 26 ? THREE.MathUtils.clamp(1 - distToLine / 26, 0, 1) * 0.28 : 0;
             _desiredLookAt.set(
               THREE.MathUtils.lerp(focusX + (pastLine ? dx * 1.8 : 0), fp.x, lineBias),
@@ -410,27 +495,45 @@ export const RaceCameraAndAudio = ({
             lookDamp = 18;
             break;
           }
+
+          // =================== MONOPOSTO (CIRCUITO MISTO) CAMERAS ===================
+          case 'tcam': {
+            // Overhead roll-hoop T-Cam mounted cleanly above the 0.81m Monoposto airbox looking over Halo & nose
+            setCarLocalPoint(_desiredCamPos, -0.14, 1.24, 0);
+            setCarLocalPoint(_desiredLookAt, 26, 0.72, 0);
+            targetFov.current = 62 + speedNorm * 7 + (targetCar.drsActive ? 2.5 : 0);
+            break;
+          }
+          case 'rearwing': {
+            // Rear Wing rearward camera cleared 0.39m behind the -1.86m Monoposto rear wing
+            setCarLocalPoint(_desiredCamPos, -2.25, 1.08, 0);
+            setCarLocalPoint(_desiredLookAt, -28, 0.85, 0);
+            targetFov.current = 58 + speedNorm * 4;
+            break;
+          }
+          case 'tvpod': {
+            // Dynamic Broadcast Chase Pod with speed-linked FOV & slope compensation
+            _desiredCamPos.set(
+              targetCar.x - 9.2 * cdx + 2.3 * cdz,
+              targetCar.y + 2.95 - slopeSin * 6.5,
+              targetCar.z - 9.2 * cdz - 2.3 * cdx
+            );
+            _desiredLookAt.set(
+              targetCar.x + 14 * cdx,
+              targetCar.y + 1.0 + slopeSin * 14,
+              targetCar.z + 14 * cdz
+            );
+            targetFov.current = 48 + speedNorm * 10 + (targetCar.drsActive ? 3 : 0);
+            dampRate = 10;
+            lookDamp = 15;
+            break;
+          }
           case 'trackside': {
             _desiredCamPos.copy(tracksidePosRef.current);
             _desiredLookAt.set(targetCar.x + dx * 4, targetCar.y + 0.9, targetCar.z + dz * 4);
             targetFov.current = 32;
-            dampRate = 40; // instant tripod placement
+            dampRate = 40;
             lookDamp = 16;
-            break;
-          }
-          case 'tv': {
-            _desiredCamPos.set(
-              targetCar.x - 19 * cdx - 13 * cdz,
-              targetCar.y + (isDaytona ? 12.2 : 10.8),
-              targetCar.z - 19 * cdz + 13 * cdx
-            );
-            _desiredLookAt.set(
-              targetCar.x + 10 * cdx,
-              targetCar.y + 0.9 + slopeSin * 10,
-              targetCar.z + 10 * cdz
-            );
-            targetFov.current = 35;
-            dampRate = 5.5;
             break;
           }
           case 'helicopter': {
@@ -445,56 +548,57 @@ export const RaceCameraAndAudio = ({
             dampRate = 5;
             break;
           }
-          case 'bumper': {
-            const camY = isDaytona ? 1.56 : 1.36;
-            _desiredCamPos.set(targetCar.x + 0.08 * dx, targetCar.y + camY, targetCar.z + 0.08 * dz);
-            _desiredLookAt.set(
-              targetCar.x + 28 * dx,
-              targetCar.y + (isDaytona ? 0.95 : 0.82) + slopeSin * 28,
-              targetCar.z + 28 * dz
-            );
-            targetFov.current = 60 + speedNorm * 8;
-            dampRate = 45;
-            lookDamp = 45;
+
+          // =================== STOCK CAR (SUPER OVAL) CAMERAS ===================
+          case 'roof': {
+            // Stock Car Roof Cam mounted cleanly above the 0.96m fastback roof on 31° banking
+            setCarLocalPoint(_desiredCamPos, -0.12, 1.38, 0);
+            setCarLocalPoint(_desiredLookAt, 28, 0.88, 0);
+            targetFov.current = 61 + speedNorm * 7 + (targetCar.inSlipstream ? 2.5 : 0);
             break;
           }
-          case 'rear': {
-            const camY = isDaytona ? 1.58 : 1.42;
-            _desiredCamPos.set(targetCar.x - 0.42 * dx, targetCar.y + camY, targetCar.z - 0.42 * dz);
-            _desiredLookAt.set(
-              targetCar.x - 26 * dx,
-              targetCar.y + (isDaytona ? 0.96 : 0.85) - slopeSin * 26,
-              targetCar.z - 26 * dz
-            );
-            targetFov.current = 58;
-            dampRate = 45;
-            lookDamp = 45;
+          case 'bumperpack': {
+            // Low Front Bumper Pack Cam cleared 0.31m ahead of the +1.91m Stock Car front splitter
+            setCarLocalPoint(_desiredCamPos, 2.22, 0.54, 0);
+            setCarLocalPoint(_desiredLookAt, 28, 0.58, 0);
+            targetFov.current = 66 + speedNorm * 8 + (targetCar.inSlipstream ? 3 : 0);
             break;
           }
-          case 'action':
+          case 'rearbumper': {
+            // Low Rear Bumper Cam cleared 0.36m behind the -1.86m Stock Car rear spoiler
+            setCarLocalPoint(_desiredCamPos, -2.22, 1.02, 0);
+            setCarLocalPoint(_desiredLookAt, -28, 0.84, 0);
+            targetFov.current = 59 + speedNorm * 4;
+            break;
+          }
+          case 'wallcam': {
+            // Turn / SAFER Wall telephoto cam capturing high-banked pack pass-by
+            _desiredCamPos.copy(tracksidePosRef.current);
+            _desiredLookAt.set(targetCar.x + dx * 4, targetCar.y + 0.85, targetCar.z + dz * 4);
+            targetFov.current = 30;
+            dampRate = 40;
+            lookDamp = 16;
+            break;
+          }
+          case 'blimp':
           default: {
-            // Dynamic Broadcast Chase Cam with speed-linked FOV widening and slope/bank tracking
-            const bankLift = isDaytona ? Math.sin(targetCar.bankAngle || 0) * 1.1 : 0;
-            const chaseDist = isDaytona ? 8.3 : 9.2;
-            const chaseSide = isDaytona ? 2.0 : 2.3;
+            // Panoramic Airship high aerial Tri-Oval view
+            const orbit = simElapsed * 0.18;
             _desiredCamPos.set(
-              targetCar.x - chaseDist * cdx + chaseSide * cdz,
-              targetCar.y + (isDaytona ? 2.75 : 2.95) + bankLift - slopeSin * 6.5,
-              targetCar.z - chaseDist * cdz - chaseSide * cdx
+              targetCar.x + Math.sin(orbit) * 44,
+              targetCar.y + 36 + Math.sin(orbit * 0.5) * 3.0,
+              targetCar.z + Math.cos(orbit) * 44
             );
-            _desiredLookAt.set(
-              targetCar.x + 14 * cdx,
-              targetCar.y + 1.0 + slopeSin * 14,
-              targetCar.z + 14 * cdz
-            );
-            targetFov.current = 48 + speedNorm * 10 + (targetCar.drsActive || (isDaytona && targetCar.inSlipstream) ? 3 : 0);
-            dampRate = 10;
-            lookDamp = 15;
+            _desiredLookAt.set(targetCar.x + 8 * cdx, targetCar.y + 0.8, targetCar.z + 8 * cdz);
+            targetFov.current = 40;
+            dampRate = 4.5;
             break;
           }
         }
 
+        const rigidOnboard = isChassisOnboardAngle(chosenAngle);
         if (
+          rigidOnboard ||
           isAngleCut ||
           currentCamPos.current.distanceTo(_desiredCamPos) > 45 ||
           (timeScale === 0 && currentCamPos.current.distanceTo(_desiredCamPos) > 0.6)
@@ -518,7 +622,7 @@ export const RaceCameraAndAudio = ({
         camera.position.copy(currentCamPos.current);
         camera.lookAt(currentLookAt.current);
 
-        // Real-time F1/NASCAR audio telemetry scaled by slow-motion / pause
+        // Real-time Monoposto/Stock Car audio telemetry scaled by slow-motion / pause
         const appState = useAppStore.getState();
         const masterVol = appState.soundEnabled ? appState.masterVolume / 100 : 0;
         if (masterVol > 0 && timeScale > 0 && (startPhase === 'racing' || isReplayActive)) {
@@ -526,17 +630,46 @@ export const RaceCameraAndAudio = ({
           const distToCam = camera.position.distanceTo(_carWorldPos);
           const pitchScaledKmh = targetCar.displayKmh * (0.64 + 0.36 * timeScale);
 
-          updateRaceEngineAudio(
-            pitchScaledKmh,
-            distToCam,
-            chosenAngle,
-            dt,
-            isReplayActive ? masterVol * 0.7 : masterVol,
-            true,
-            targetCar.gear,
-            targetCar.rpmRatio,
-            targetCar.braking
+          // Zero-GC Pack Roar ("pelotao") & 3D Stereo Pan calculation
+          let packWeight = 0;
+          for (let i = 0; i < validCars.length; i++) {
+            const c = validCars[i];
+            if (!c || c.id === targetCar.id) continue;
+            const ddx = c.x - targetCar.x;
+            const ddz = c.z - targetCar.z;
+            const dSq = ddx * ddx + ddz * ddz;
+            if (dSq < 1764) {
+              packWeight += 1 - Math.sqrt(dSq) / 42;
+            }
+          }
+          const packDensity = Math.min(1, packWeight / 2.4);
+
+          _camRight.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+          _toCar.subVectors(_carWorldPos, camera.position);
+          const stereoPan = THREE.MathUtils.clamp(
+            _toCar.dot(_camRight) / Math.max(9, distToCam),
+            -0.85,
+            0.85
           );
+
+          updateRaceEngineAudio({
+            speedKmh: pitchScaledKmh,
+            distToCam,
+            cameraMode: chosenAngle,
+            deltaTime: dt,
+            masterVolume: isReplayActive ? masterVol * 0.72 : masterVol,
+            isRacing: true,
+            trackStyle,
+            gear: targetCar.gear,
+            rpmRatio: targetCar.rpmRatio,
+            isBraking: targetCar.braking,
+            drsActive: targetCar.drsActive,
+            inSlipstream: targetCar.inSlipstream,
+            longAccel: targetCar.longAccel,
+            packDensity,
+            stereoPan,
+            timeScale,
+          });
 
           const corneringLoad = Math.min(
             1,
@@ -569,7 +702,6 @@ export const RaceCameraAndAudio = ({
           arena.y + 3.0 + Math.sin(wallElapsed * 0.48) * 0.35,
           arena.z - Math.cos(sweep) * 16.5
         );
-        // Keep the donut arena near screen center (well above the compact bottom card) while keeping grandstand fireworks in upper sky
         _desiredLookAt.set(arena.x, arena.y + 0.95, arena.z + 1.5);
         targetFov.current = 54;
       } else {
