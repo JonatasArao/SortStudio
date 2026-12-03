@@ -107,8 +107,6 @@ const LeaderboardBridge = ({
   const lapWord = t('race.lap', 'VOLTA');
   const finishedWord = t('race.finished', 'FIM');
   const finishBadge = t('race.finish_badge', 'FIM');
-  const drsOnLabel = t('race.drs_on', 'DRS ATIVO');
-  const drsOffLabel = t('race.drs_off', 'DRS');
 
   useEffect(() => {
     finishOrderRef.current = [];
@@ -138,35 +136,22 @@ const LeaderboardBridge = ({
         if (aeroEl) aeroEl.textContent = '';
         if (gapEl) gapEl.textContent = '';
       });
+      const posEl = document.getElementById('onboard-driver-pos');
+      if (posEl) posEl.textContent = 'P1';
       const speedEl = document.getElementById('onboard-driver-speed');
-      if (speedEl) speedEl.textContent = isDaytona ? '0 MPH' : '0 KM/H';
+      if (speedEl) speedEl.textContent = '0';
       const gearEl = document.getElementById('onboard-driver-gear');
       if (gearEl) gearEl.textContent = '1';
-      const aeroStateEl = document.getElementById('onboard-aero-state');
-      if (aeroStateEl) aeroStateEl.textContent = '';
-      const throttleArc = document.getElementById('onboard-throttle-arc');
-      if (throttleArc) throttleArc.style.strokeDashoffset = '100';
-      const brakeArc = document.getElementById('onboard-brake-arc');
-      if (brakeArc) brakeArc.style.strokeDashoffset = '100';
 
-      const haloArc = document.getElementById('unified-halo-rpm-arc');
-      if (haloArc) {
-        haloArc.style.strokeDashoffset = '100';
-        haloArc.style.stroke = '#10B981';
-      }
-      const dialArc = document.getElementById('unified-dial-rpm-arc');
-      if (dialArc) {
-        dialArc.style.strokeDashoffset = '100';
-        dialArc.style.stroke = isDaytona ? '#FACC15' : '#E10600';
-      }
-      const dialNeedle = document.getElementById('unified-rpm-needle');
-      if (dialNeedle) dialNeedle.style.transform = 'rotate(-130deg)';
+      const throttleBar = document.getElementById('telemetry-throttle-bar');
+      if (throttleBar) throttleBar.style.transform = 'scaleX(0)';
+      const brakeBar = document.getElementById('telemetry-brake-bar');
+      if (brakeBar) brakeBar.style.transform = 'scaleX(0)';
 
-      const aeroBadge = document.getElementById('unified-halo-aero-badge');
-      if (aeroBadge) {
-        aeroBadge.textContent = isDaytona ? 'DRAFT' : drsOffLabel;
-        aeroBadge.className =
-          'px-2 py-0.5 race-tag-skew text-[9px] sm:text-[10px] font-race font-black italic tracking-wider uppercase border bg-[#191924] text-slate-400 border-white/15';
+      const rpmBar = document.getElementById('telemetry-rpm-bar');
+      if (rpmBar) {
+        rpmBar.style.transform = 'scaleX(0)';
+        rpmBar.style.backgroundColor = '#10B981';
       }
 
       const lapEl = document.getElementById('gp-lap-display');
@@ -184,7 +169,7 @@ const LeaderboardBridge = ({
         flagText.className = 'font-bold text-slate-300 truncate';
       }
     }
-  }, [isSpinning, isReplayActive, activeWinnerId, slices, lapWord, drsOffLabel, isDaytona, rowHeight]);
+  }, [isSpinning, isReplayActive, activeWinnerId, slices, lapWord, isDaytona, rowHeight]);
 
   useFrame((state) => {
     if (!positionsRef.current || positionsRef.current.length === 0) return;
@@ -381,60 +366,18 @@ const LeaderboardBridge = ({
         nameEl.textContent = focusRacer.text;
       }
 
-      const aeroEl = document.getElementById('onboard-aero-state');
-      if (aeroEl) {
-        const aeroBaseClass =
-          'text-[9px] sm:text-[10px] font-race font-extrabold italic tracking-wider uppercase truncate max-w-full';
-        if (!isDaytona && tel?.drsActive) {
-          aeroEl.textContent = 'DRS';
-          aeroEl.className = `${aeroBaseClass} text-emerald-400`;
-        } else if (isDaytona && tel?.battleState === 'SIDE_BY_SIDE') {
-          aeroEl.textContent = '2-WIDE';
-          aeroEl.className = `${aeroBaseClass} text-[#FACC15]`;
-        } else if (tel?.inSlipstream) {
-          aeroEl.textContent = 'VÁCUO';
-          aeroEl.className = `${aeroBaseClass} text-sky-400`;
-        } else if (isDaytona && tel?.battleState === 'PULL_OUT') {
-          aeroEl.textContent = 'ATAQUE';
-          aeroEl.className = `${aeroBaseClass} text-orange-400`;
-        } else if (tel?.braking) {
-          aeroEl.textContent = 'FREIO';
-          aeroEl.className = `${aeroBaseClass} text-red-400`;
-        } else {
-          aeroEl.textContent = '';
-        }
-      }
-
       const kmh = tel ? tel.displayKmh : 0;
       const speedEl = document.getElementById('onboard-driver-speed');
       if (speedEl) {
-        if (isDaytona) {
-          const mph = Math.round(kmh * 0.621371);
-          speedEl.textContent = `${mph} MPH`;
-        } else {
-          speedEl.textContent = `${kmh} KM/H`;
-        }
+        speedEl.textContent = isDaytona ? String(Math.round(kmh * 0.621371)) : String(kmh);
       }
 
       const gearEl = document.getElementById('onboard-driver-gear');
       if (gearEl) gearEl.textContent = String(tel ? tel.gear : 1);
 
-      const gapEl = document.getElementById('onboard-driver-gap');
-      if (gapEl) {
-        if (posRank === 1) {
-          const leadGap = racers.length > 1 ? Math.max(0, racers[0].dist - racers[1].dist) : 0;
-          gapEl.textContent = `+${leadGap.toFixed(1)}m`;
-          gapEl.className = 'text-[10px] sm:text-[11px] font-mono tabular-nums font-bold text-emerald-400 shrink-0 whitespace-nowrap';
-        } else {
-          const behindGap = Math.max(0, racers[0].dist - focusRacer.dist);
-          gapEl.textContent = `-${behindGap.toFixed(1)}m`;
-          gapEl.className = 'text-[10px] sm:text-[11px] font-mono tabular-nums font-bold text-amber-400 shrink-0 whitespace-nowrap';
-        }
-      }
-
-      // Curved SVG pedal arcs + Unified Halo RPM Arc + Center Analog Needle Dial
-      const throttleArc = document.getElementById('onboard-throttle-arc');
-      const brakeArc = document.getElementById('onboard-brake-arc');
+      // Compact Bottom-Right Pedal & RPM Bars (compositor-only transform: scaleX)
+      const throttleBar = document.getElementById('telemetry-throttle-bar');
+      const brakeBar = document.getElementById('telemetry-brake-bar');
       let throttleFrac = 0;
       let brakeFrac = 0;
       if (isSpinning && startPhase === 'lights_hold') {
@@ -454,8 +397,8 @@ const LeaderboardBridge = ({
           );
         }
       }
-      if (throttleArc) throttleArc.style.strokeDashoffset = (100 - throttleFrac * 100).toFixed(1);
-      if (brakeArc) brakeArc.style.strokeDashoffset = (100 - brakeFrac * 100).toFixed(1);
+      if (throttleBar) throttleBar.style.transform = `scaleX(${throttleFrac.toFixed(3)})`;
+      if (brakeBar) brakeBar.style.transform = `scaleX(${brakeFrac.toFixed(3)})`;
 
       const rawRpm =
         startPhase === 'lights_hold'
@@ -465,57 +408,17 @@ const LeaderboardBridge = ({
             : 0;
       const clampedRpm = Math.min(1, Math.max(0, rawRpm));
 
-      const haloArc = document.getElementById('unified-halo-rpm-arc');
-      if (haloArc) {
-        haloArc.style.strokeDashoffset = (100 - clampedRpm * 100).toFixed(1);
-        haloArc.style.stroke =
-          clampedRpm > 0.84
-            ? '#38BDF8'
-            : clampedRpm > 0.58
+      const rpmBar = document.getElementById('telemetry-rpm-bar');
+      if (rpmBar) {
+        rpmBar.style.transform = `scaleX(${clampedRpm.toFixed(3)})`;
+        rpmBar.style.backgroundColor =
+          clampedRpm > 0.85
+            ? '#EF4444'
+            : clampedRpm > 0.6
               ? isDaytona
                 ? '#FACC15'
                 : '#E10600'
               : '#10B981';
-      }
-
-      const dialNeedle = document.getElementById('unified-rpm-needle');
-      if (dialNeedle) {
-        const deg = -130 + clampedRpm * 260;
-        dialNeedle.style.transform = `rotate(${deg.toFixed(1)}deg)`;
-      }
-      const dialArc = document.getElementById('unified-dial-rpm-arc');
-      if (dialArc) {
-        dialArc.style.strokeDashoffset = (100 - clampedRpm * 100).toFixed(1);
-        dialArc.style.stroke = clampedRpm > 0.82 ? '#EF4444' : isDaytona ? '#FACC15' : '#E10600';
-      }
-
-      const aeroBadge = document.getElementById('unified-halo-aero-badge');
-      if (aeroBadge) {
-        if (!isDaytona) {
-          if (tel?.drsActive) {
-            aeroBadge.textContent = drsOnLabel;
-            aeroBadge.className =
-              'px-2 py-0.5 race-tag-skew text-[9px] sm:text-[10px] font-race font-black italic tracking-wider uppercase border bg-emerald-500 text-slate-950 border-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.55)]';
-          } else {
-            aeroBadge.textContent = drsOffLabel;
-            aeroBadge.className =
-              'px-2 py-0.5 race-tag-skew text-[9px] sm:text-[10px] font-race font-black italic tracking-wider uppercase border bg-[#191924] text-slate-400 border-white/15';
-          }
-        } else {
-          if (tel?.battleState === 'SIDE_BY_SIDE') {
-            aeroBadge.textContent = '2-WIDE';
-            aeroBadge.className =
-              'px-2 py-0.5 race-tag-skew text-[9px] sm:text-[10px] font-race font-black italic tracking-wider uppercase border bg-[#FACC15] text-slate-950 border-amber-200';
-          } else if (tel?.inSlipstream) {
-            aeroBadge.textContent = 'VÁCUO';
-            aeroBadge.className =
-              'px-2 py-0.5 race-tag-skew text-[9px] sm:text-[10px] font-race font-black italic tracking-wider uppercase border bg-sky-400 text-slate-950 border-sky-200';
-          } else {
-            aeroBadge.textContent = 'DRAFT';
-            aeroBadge.className =
-              'px-2 py-0.5 race-tag-skew text-[9px] sm:text-[10px] font-race font-black italic tracking-wider uppercase border bg-[#191924] text-slate-400 border-white/15';
-          }
-        }
       }
     }
   });

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import {
   Flag,
   Video,
@@ -143,257 +143,72 @@ const ANGLE_LABEL_MAP: Record<ActiveBroadcastAngle, { key: string; fallback: str
 };
 
 /**
- * Unified Halo + Analog-Digital RPM Telemetry Panel shared across both
- * Circuito Misto (Monoposto) and Super Oval (Stock Car).
- * Animated at 20Hz via DOM IDs without React re-renders.
+ * Minimalist Bottom-Right Telemetry Card shared across both categories.
+ * Animated at 20Hz via DOM IDs (transform: scaleX) without React re-renders.
  */
-const UnifiedHaloRpmTelemetryOverlay = ({
+const CompactTelemetryCard = ({
   isSuperOval,
   driverPlaceholder,
   throttleLabel,
   brakeLabel,
-  drsOffLabel,
 }: {
   isSuperOval: boolean;
   driverPlaceholder: string;
   throttleLabel: string;
   brakeLabel: string;
-  drsOffLabel: string;
 }) => {
-  const accentHex = isSuperOval ? '#FACC15' : '#E10600';
-  const ticks = useMemo(() => {
-    const items: { x1: number; y1: number; x2: number; y2: number; red: boolean }[] = [];
-    for (let i = 0; i <= 9; i++) {
-      const deg = -130 + (i / 9) * 260;
-      const rad = ((deg - 90) * Math.PI) / 180;
-      const cos = Math.cos(rad);
-      const sin = Math.sin(rad);
-      items.push({
-        x1: 232 + cos * 22,
-        y1: 81 + sin * 22,
-        x2: 232 + cos * 26.5,
-        y2: 81 + sin * 26.5,
-        red: i >= 7,
-      });
-    }
-    return items;
-  }, []);
-
   return (
-    <div
-      className="pointer-events-none select-none w-[354px] sm:w-[476px] relative flex flex-col items-center"
-      aria-hidden="true"
+    <section
+      aria-label="Telemetria"
+      className="pointer-events-none select-none w-[212px] sm:w-[232px] rounded-lg bg-[#0d0f17]/88 backdrop-blur-md border border-white/12 shadow-[0_12px_32px_rgba(0,0,0,0.68)] overflow-hidden"
     >
-      <div className="relative w-full h-[126px] sm:h-[148px]">
-        <svg
-          viewBox="0 0 476 148"
-          className="w-full h-full drop-shadow-[0_14px_34px_rgba(0,0,0,0.82)]"
-          preserveAspectRatio="none"
-        >
-          <defs>
-            <linearGradient id="unifiedHaloBody" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#1E202C" stopOpacity="0.97" />
-              <stop offset="55%" stopColor="#141620" stopOpacity="0.96" />
-              <stop offset="100%" stopColor="#0C0D14" stopOpacity="0.98" />
-            </linearGradient>
-            <linearGradient id="unifiedHaloRim" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor={accentHex} stopOpacity="0.38" />
-              <stop offset="50%" stopColor={accentHex} stopOpacity="1" />
-              <stop offset="100%" stopColor={accentHex} stopOpacity="0.38" />
-            </linearGradient>
-            <linearGradient id="unifiedChromeRim" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#64748B" />
-              <stop offset="40%" stopColor="#CBD5E1" />
-              <stop offset="70%" stopColor="#334155" />
-              <stop offset="100%" stopColor="#94A3B8" />
-            </linearGradient>
-            <radialGradient id="unifiedDialWell" cx="50%" cy="45%" r="58%">
-              <stop offset="0%" stopColor="#181D2B" />
-              <stop offset="80%" stopColor="#0C0F18" />
-              <stop offset="100%" stopColor="#07090F" />
-            </radialGradient>
-          </defs>
+      <div
+        className={`w-full h-[2px] ${isSuperOval ? 'bg-[#FACC15]' : 'bg-[#E10600]'}`}
+        aria-hidden="true"
+      />
 
-          {/* Main Aerodynamic Halo Silhouette */}
-          <path
-            d="M 10 118 C 28 54, 120 8, 238 8 C 356 8, 448 54, 466 118 L 444 124 L 32 124 Z"
-            fill="url(#unifiedHaloBody)"
-            stroke="rgba(255, 255, 255, 0.16)"
-            strokeWidth="1.25"
-          />
-
-          {/* Top Category Accent Rim */}
-          <path
-            d="M 18 104 C 42 46, 126 8, 238 8 C 350 8, 434 46, 458 104"
-            fill="none"
-            stroke="url(#unifiedHaloRim)"
-            strokeWidth="2.8"
-            strokeLinecap="round"
-          />
-
-          {/* Outer Recessed Halo Shift-Light / RPM Track */}
-          <path
-            d="M 78 90 C 122 39, 178 21, 238 21 C 298 21, 354 39, 398 90"
-            fill="none"
-            stroke="rgba(255, 255, 255, 0.09)"
-            strokeWidth="8.5"
-            strokeLinecap="round"
-          />
-
-          {/* Live 20Hz Sweeping Halo RPM Arc */}
-          <path
-            id="unified-halo-rpm-arc"
-            d="M 78 90 C 122 39, 178 21, 238 21 C 298 21, 354 39, 398 90"
-            fill="none"
-            stroke="#10B981"
-            strokeWidth="6.5"
-            strokeLinecap="round"
-            pathLength={100}
-            strokeDasharray="100"
-            strokeDashoffset="100"
-            style={{ transition: 'stroke-dashoffset 55ms linear, stroke 90ms linear' }}
-          />
-
-          {/* 15-LED Segment Mask */}
-          <path
-            d="M 78 90 C 122 39, 178 21, 238 21 C 298 21, 354 39, 398 90"
-            fill="none"
-            stroke="#141620"
-            strokeWidth="8.5"
-            strokeDasharray="2 18"
-            opacity="0.78"
-          />
-
-          {/* Left Wing Curved Throttle Channel */}
-          <path
-            d="M 28 108 C 48 70, 86 41, 128 30"
-            fill="none"
-            stroke="rgba(255, 255, 255, 0.08)"
-            strokeWidth="7"
-            strokeLinecap="round"
-          />
-          <path
-            id="onboard-throttle-arc"
-            d="M 28 108 C 48 70, 86 41, 128 30"
-            fill="none"
-            stroke="#10B981"
-            strokeWidth="6"
-            strokeLinecap="round"
-            pathLength={100}
-            strokeDasharray="100"
-            strokeDashoffset="100"
-            style={{ transition: 'stroke-dashoffset 55ms linear' }}
-          />
-
-          {/* Right Wing Curved Brake Channel */}
-          <path
-            d="M 448 108 C 428 70, 390 41, 348 30"
-            fill="none"
-            stroke="rgba(255, 255, 255, 0.08)"
-            strokeWidth="7"
-            strokeLinecap="round"
-          />
-          <path
-            id="onboard-brake-arc"
-            d="M 448 108 C 428 70, 390 41, 348 30"
-            fill="none"
-            stroke="#E10600"
-            strokeWidth="6"
-            strokeLinecap="round"
-            pathLength={100}
-            strokeDasharray="100"
-            strokeDashoffset="100"
-            style={{ transition: 'stroke-dashoffset 55ms linear' }}
-          />
-
-          {/* Integrated Center Analog-Digital RPM Tachometer Dial */}
-          <g transform="translate(6, 0)">
-            <circle
-              cx="232"
-              cy="81"
-              r="30.5"
-              fill="url(#unifiedDialWell)"
-              stroke="url(#unifiedChromeRim)"
-              strokeWidth="2.2"
-            />
-            <path
-              d="M 213.6 96.4 A 24 24 0 1 1 250.4 96.4"
-              fill="none"
-              stroke="rgba(148,163,184,0.16)"
-              strokeWidth="3.5"
-              strokeLinecap="round"
-            />
-            <path
-              d="M 252.4 68.1 A 24 24 0 0 1 250.4 96.4"
-              fill="none"
-              stroke="rgba(239,68,68,0.45)"
-              strokeWidth="3.5"
-              strokeLinecap="round"
-            />
-            <path
-              id="unified-dial-rpm-arc"
-              d="M 213.6 96.4 A 24 24 0 1 1 250.4 96.4"
-              fill="none"
-              stroke={accentHex}
-              strokeWidth="3"
-              strokeLinecap="round"
-              pathLength={100}
-              strokeDasharray="100"
-              strokeDashoffset="100"
-              style={{ transition: 'stroke-dashoffset 55ms linear, stroke 90ms linear' }}
-            />
-            {ticks.map((tk, idx) => (
-              <line
-                key={idx}
-                x1={tk.x1}
-                y1={tk.y1}
-                x2={tk.x2}
-                y2={tk.y2}
-                stroke={tk.red ? '#EF4444' : '#CBD5E1'}
-                strokeWidth={tk.red ? '1.5' : '1.1'}
-              />
-            ))}
-            <g
-              id="unified-rpm-needle"
-              style={{
-                transformOrigin: '232px 81px',
-                transform: 'rotate(-130deg)',
-                transition: 'transform 55ms linear',
-              }}
+      <div className="px-3 py-2.5 flex flex-col gap-2">
+        {/* Driver identity line */}
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span
+              id="onboard-driver-pos"
+              className={`text-[11px] font-race font-black tabular-nums shrink-0 ${
+                isSuperOval ? 'text-[#FACC15]' : 'text-[#ff4d4d]'
+              }`}
             >
-              <polygon points="230.5,82 233.5,82 232.6,59 231.4,59" fill="#EF4444" />
-              <circle cx="232" cy="81" r="3.4" fill="#1E293B" stroke="#CBD5E1" strokeWidth="1" />
-              <circle cx="232" cy="81" r="1.4" fill={accentHex} />
-            </g>
-          </g>
-        </svg>
-
-        {/* Left Wing Readout: Throttle Label + Active Aero/DRS Badge */}
-        <div className="absolute left-9 sm:left-12 top-[60px] sm:top-[68px] flex flex-col items-start gap-1">
-          <span className="text-[8px] sm:text-[9px] font-race font-bold tracking-[0.14em] uppercase text-emerald-400/90">
-            {throttleLabel}
-          </span>
-          <span
-            id="unified-halo-aero-badge"
-            className="px-2 py-0.5 race-tag-skew text-[9px] sm:text-[10px] font-race font-black italic tracking-wider uppercase border bg-[#191924] text-slate-400 border-white/15"
-          >
-            {isSuperOval ? 'DRAFT' : drsOffLabel}
+              P1
+            </span>
+            <span
+              id="onboard-driver-color"
+              className={`w-2 h-2 rounded-xs shrink-0 ${isSuperOval ? 'bg-[#FACC15]' : 'bg-[#E10600]'}`}
+              aria-hidden="true"
+            />
+            <span
+              id="onboard-driver-name"
+              className="text-xs font-semibold text-white tracking-wide uppercase truncate"
+            >
+              {driverPlaceholder}
+            </span>
+          </div>
+          <span className="text-[10px] font-mono font-semibold text-slate-400 uppercase shrink-0">
+            {isSuperOval ? 'MPH' : 'KM/H'}
           </span>
         </div>
 
-        {/* Center Digital Speed (Above Dial) + Gear Core (Lower Well) */}
-        <div className="absolute inset-x-0 top-[25px] sm:top-[29px] flex flex-col items-center justify-center leading-none">
+        {/* Speed & Gear core */}
+        <div className="flex items-baseline justify-between gap-2 leading-none">
           <span
             id="onboard-driver-speed"
-            className="text-[17px] sm:text-[21px] font-race italic font-black tabular-nums text-white tracking-tight drop-shadow-[0_2px_6px_rgba(0,0,0,0.92)]"
+            className="text-[30px] sm:text-[32px] font-race italic font-black tabular-nums text-white tracking-tight"
           >
-            {isSuperOval ? '0 MPH' : '0 KM/H'}
+            0
           </span>
-          <div className="mt-[46px] sm:mt-[54px] flex items-center justify-center gap-0.5 leading-none px-1.5 py-0.5 rounded-xs bg-[#0b0e16]/90 border border-white/12">
-            <span className="text-[8px] font-race font-bold text-slate-400 uppercase mr-0.5">M</span>
+          <div className="flex items-baseline gap-0.5 tabular-nums">
+            <span className="text-[10px] font-mono font-bold text-slate-400 uppercase">M</span>
             <span
               id="onboard-driver-gear"
-              className={`text-xs sm:text-sm font-race font-black tabular-nums ${
+              className={`text-xl sm:text-[22px] font-race font-black ${
                 isSuperOval ? 'text-[#FACC15]' : 'text-[#FF3B30]'
               }`}
             >
@@ -402,49 +217,47 @@ const UnifiedHaloRpmTelemetryOverlay = ({
           </div>
         </div>
 
-        {/* Right Wing Readout: Brake Label + Dynamic Track State */}
-        <div className="absolute right-9 sm:right-12 top-[60px] sm:top-[68px] flex flex-col items-end gap-1 max-w-[92px] sm:max-w-[116px]">
-          <span className="text-[8px] sm:text-[9px] font-race font-bold tracking-[0.14em] uppercase text-red-400/90">
-            {brakeLabel}
-          </span>
-          <span
-            id="onboard-aero-state"
-            className="text-[9px] sm:text-[10px] font-race font-extrabold italic tracking-wider uppercase text-slate-300 truncate max-w-full"
+        {/* Sleek horizontal RPM bar */}
+        <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden" aria-hidden="true">
+          <div
+            id="telemetry-rpm-bar"
+            className="w-full h-full rounded-full bg-emerald-400 origin-left"
+            style={{
+              transform: 'scaleX(0)',
+              transition: 'transform 60ms linear, background-color 100ms linear',
+            }}
           />
         </div>
 
-        {/* Docked Unified Driver Identity Plate */}
-        <div className="absolute left-3 right-3 bottom-0 h-[28px] sm:h-[30px] race-carbon-surface race-chamfer-sm border border-white/14 shadow-[0_10px_24px_rgba(0,0,0,0.8)] flex items-center justify-between gap-2 px-2.5">
-          <div className="flex items-center gap-2 min-w-0">
-            <span
-              id="onboard-driver-pos"
-              className={`px-2 py-0.5 race-tag-skew font-race font-black italic tabular-nums text-[10px] sm:text-[11px] shrink-0 ${
-                isSuperOval ? 'bg-[#FACC15] text-slate-950' : 'bg-[#E10600] text-white'
-              }`}
-            >
-              P1
+        {/* Compact dual Throttle / Brake bars */}
+        <div className="grid grid-cols-2 gap-2 pt-0.5" aria-hidden="true">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[9px] font-mono font-semibold text-slate-400 uppercase shrink-0">
+              {throttleLabel}
             </span>
-            <span
-              id="onboard-driver-color"
-              className={`w-1.5 h-4 shrink-0 ${isSuperOval ? 'bg-amber-400' : 'bg-red-500'}`}
-            />
-            <span
-              id="onboard-driver-name"
-              className="text-xs sm:text-[13px] font-race font-extrabold italic text-white uppercase tracking-wider truncate max-w-[145px] sm:max-w-[215px]"
-            >
-              {driverPlaceholder}
-            </span>
+            <div className="flex-1 h-1 rounded-full bg-white/10 overflow-hidden">
+              <div
+                id="telemetry-throttle-bar"
+                className="w-full h-full rounded-full bg-emerald-400 origin-left"
+                style={{ transform: 'scaleX(0)', transition: 'transform 60ms linear' }}
+              />
+            </div>
           </div>
-
-          <span
-            id="onboard-driver-gap"
-            className="text-[10px] sm:text-[11px] font-mono tabular-nums font-bold text-emerald-400 shrink-0 whitespace-nowrap"
-          >
-            LÍDER
-          </span>
+          <div className="flex items-center gap-1.5">
+            <span className="text-[9px] font-mono font-semibold text-slate-400 uppercase shrink-0">
+              {brakeLabel}
+            </span>
+            <div className="flex-1 h-1 rounded-full bg-white/10 overflow-hidden">
+              <div
+                id="telemetry-brake-bar"
+                className="w-full h-full rounded-full bg-red-500 origin-left"
+                style={{ transform: 'scaleX(0)', transition: 'transform 60ms linear' }}
+              />
+            </div>
+          </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 };
 
@@ -874,34 +687,33 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
         </div>
       )}
 
-      {/* ================= LAYER 1: UNIFIED HALO + RPM TELEMETRY PANEL (ALWAYS VISIBLE) ================= */}
+      {/* ================= LAYER 1: MINIMALIST BOTTOM-RIGHT TELEMETRY CARD ================= */}
       {showBroadcastLayer && (
         <div
-          className={`absolute left-1/2 -translate-x-1/2 z-20 pointer-events-none transition-transform duration-200 ${
+          className={`absolute right-3 sm:right-4 z-20 pointer-events-none transition-all duration-200 ${
             isHudCollapsed
               ? 'bottom-3 sm:bottom-4'
               : isReplayActive
-                ? 'bottom-[104px] sm:bottom-[104px]'
-                : 'bottom-[62px] sm:bottom-[66px]'
+                ? 'bottom-[102px] xl:bottom-4'
+                : 'bottom-[62px] xl:bottom-4'
           }`}
         >
-          <UnifiedHaloRpmTelemetryOverlay
+          <CompactTelemetryCard
             isSuperOval={isSuperOval}
             driverPlaceholder={t('race.driver_placeholder', 'PILOTO')}
             throttleLabel={t('race.throttle_short', 'ACEL')}
             brakeLabel={t('race.brake_short', 'FREIO')}
-            drsOffLabel={t('race.drs_off', 'DRS')}
           />
         </div>
       )}
 
-      {/* ================= LAYER 2: COLLAPSIBLE CAMERA & DIRECTOR CONTROL BAR ================= */}
+      {/* ================= LAYER 2: COLLAPSIBLE CENTER-BOTTOM CAMERA & DIRECTOR BAR ================= */}
       {showBroadcastLayer && isHudCollapsed && (
-        <div className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 z-30">
+        <div className="absolute bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 z-30">
           <button
             type="button"
             onClick={onToggleHudCollapsed}
-            className={`px-3 py-2 border shadow-xl text-[11px] font-semibold flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer race-carbon-surface race-chamfer-sm text-slate-100 hover:brightness-110 ${
+            className={`px-3.5 py-2 border shadow-xl text-[11px] font-semibold flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer rounded-lg bg-[#0d0f17]/88 backdrop-blur-md text-slate-100 hover:brightness-110 ${
               isSuperOval ? 'border-[#FACC15]/45' : 'border-white/16'
             }`}
           >
@@ -917,7 +729,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
       )}
 
       {showBroadcastLayer && !isHudCollapsed && (
-        <div className="absolute bottom-2.5 sm:bottom-3 left-1/2 -translate-x-1/2 z-30 w-full max-w-4xl px-3">
+        <div className="absolute bottom-2.5 sm:bottom-3 left-1/2 -translate-x-1/2 z-30 w-full max-w-3xl xl:max-w-[calc(100vw-35rem)] px-3">
           <div className="w-full shadow-[0_14px_38px_rgba(0,0,0,0.78)] overflow-hidden border race-carbon-surface race-chamfer-sm border-white/15">
             {/* Replay Playback Bar */}
             {isReplayActive && (
