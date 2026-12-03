@@ -106,7 +106,6 @@ const LeaderboardBridge = ({
 
   const lapWord = t('race.lap', 'VOLTA');
   const finishedWord = t('race.finished', 'FIM');
-  const finishBadge = t('race.finish_badge', 'FIM');
 
   useEffect(() => {
     finishOrderRef.current = [];
@@ -118,7 +117,6 @@ const LeaderboardBridge = ({
       slices.forEach((slice, rank) => {
         const row = document.getElementById(`leaderboard-racer-${slice.item.id}`);
         const rankEl = document.getElementById(`leaderboard-rank-${slice.item.id}`);
-        const aeroEl = document.getElementById(`leaderboard-aero-${slice.item.id}`);
         const gapEl = document.getElementById(`leaderboard-gap-${slice.item.id}`);
         if (row) {
           row.style.transform = `translateY(${rank * rowHeight}px)`;
@@ -128,12 +126,11 @@ const LeaderboardBridge = ({
           rankEl.textContent = String(rank + 1);
           rankEl.className =
             rank === 0
-              ? isDaytona
-                ? 'w-5 h-5 flex items-center justify-center text-[11px] font-race tabular-nums font-black shrink-0 bg-[#FACC15] text-slate-950 race-tag-skew'
-                : 'w-5 h-5 flex items-center justify-center text-[11px] font-race tabular-nums font-black shrink-0 bg-white text-slate-950 race-tag-skew'
-              : 'w-5 h-5 flex items-center justify-center text-[11px] font-race tabular-nums font-bold shrink-0 text-slate-300';
+              ? `w-4 text-center text-[11px] font-mono tabular-nums font-bold shrink-0 ${
+                  isDaytona ? 'text-[#FACC15]' : 'text-white'
+                }`
+              : 'w-4 text-center text-[11px] font-mono tabular-nums font-bold shrink-0 text-slate-400';
         }
-        if (aeroEl) aeroEl.textContent = '';
         if (gapEl) gapEl.textContent = '';
       });
       const posEl = document.getElementById('onboard-driver-pos');
@@ -157,16 +154,9 @@ const LeaderboardBridge = ({
       const lapEl = document.getElementById('gp-lap-display');
       if (lapEl) {
         lapEl.textContent = `${lapWord} 1/${TOTAL_LAPS}`;
-        lapEl.className = isDaytona ? 'text-[#FACC15] whitespace-nowrap' : 'text-white whitespace-nowrap';
-      }
-      const sectorEl = document.getElementById('gp-sector-display');
-      if (sectorEl) sectorEl.textContent = 'S1';
-      const flagSwatch = document.getElementById('gp-flag-swatch');
-      const flagText = document.getElementById('gp-flag-text');
-      if (flagSwatch) flagSwatch.className = 'w-2.5 h-2 bg-slate-500 shrink-0';
-      if (flagText) {
-        flagText.textContent = 'GRID DE LARGADA';
-        flagText.className = 'font-bold text-slate-300 truncate';
+        lapEl.className = `text-[11px] font-mono tabular-nums font-bold whitespace-nowrap shrink-0 ${
+          isDaytona ? 'text-[#FACC15]' : 'text-slate-200'
+        }`;
       }
     }
   }, [isSpinning, isReplayActive, activeWinnerId, slices, lapWord, isDaytona, rowHeight]);
@@ -213,7 +203,6 @@ const LeaderboardBridge = ({
     racers.forEach((r, rank) => {
       const row = document.getElementById(`leaderboard-racer-${r.id}`);
       const rankEl = document.getElementById(`leaderboard-rank-${r.id}`);
-      const aeroEl = document.getElementById(`leaderboard-aero-${r.id}`);
       const gapEl = document.getElementById(`leaderboard-gap-${r.id}`);
       const hasFinished = finishOrderRef.current.includes(r.id);
 
@@ -225,42 +214,14 @@ const LeaderboardBridge = ({
         rankEl.textContent = String(rank + 1);
         if (hasFinished && rank === 0) {
           rankEl.className =
-            'w-5 h-5 flex items-center justify-center text-[11px] font-race tabular-nums font-black shrink-0 bg-amber-400 text-slate-950 race-tag-skew';
+            'w-4 text-center text-[11px] font-mono tabular-nums font-bold shrink-0 text-amber-400';
         } else {
           rankEl.className =
             rank === 0
-              ? isDaytona
-                ? 'w-5 h-5 flex items-center justify-center text-[11px] font-race tabular-nums font-black shrink-0 bg-[#FACC15] text-slate-950 race-tag-skew'
-                : 'w-5 h-5 flex items-center justify-center text-[11px] font-race tabular-nums font-black shrink-0 bg-white text-slate-950 race-tag-skew'
-              : 'w-5 h-5 flex items-center justify-center text-[11px] font-race tabular-nums font-bold shrink-0 text-slate-300';
-        }
-      }
-
-      if (aeroEl) {
-        if (hasFinished) {
-          aeroEl.textContent = rank === 0 ? '★ 1º' : finishBadge;
-          aeroEl.className =
-            rank === 0
-              ? 'text-[9px] font-race font-extrabold tracking-wider uppercase text-amber-400 shrink-0 whitespace-nowrap'
-              : 'text-[9px] font-race font-bold tracking-wider uppercase text-emerald-400 shrink-0 whitespace-nowrap';
-        } else if (!isDaytona && r.tel?.drsActive) {
-          aeroEl.textContent = 'DRS';
-          aeroEl.className =
-            'text-[9px] font-race font-extrabold tracking-wider uppercase text-emerald-400 shrink-0 whitespace-nowrap';
-        } else if (isDaytona && r.tel?.battleState === 'SIDE_BY_SIDE') {
-          aeroEl.textContent = '2-WIDE';
-          aeroEl.className =
-            'text-[9px] font-race font-extrabold tracking-wider uppercase text-[#FACC15] shrink-0 whitespace-nowrap';
-        } else if (r.tel?.inSlipstream) {
-          aeroEl.textContent = 'VÁCUO';
-          aeroEl.className =
-            'text-[9px] font-race font-bold tracking-wider uppercase text-sky-400 shrink-0 whitespace-nowrap';
-        } else if (isDaytona && r.tel?.battleState === 'PULL_OUT') {
-          aeroEl.textContent = 'ATAQUE';
-          aeroEl.className =
-            'text-[9px] font-race font-bold tracking-wider uppercase text-orange-400 shrink-0 whitespace-nowrap';
-        } else {
-          aeroEl.textContent = '';
+              ? `w-4 text-center text-[11px] font-mono tabular-nums font-bold shrink-0 ${
+                  isDaytona ? 'text-[#FACC15]' : 'text-white'
+                }`
+              : 'w-4 text-center text-[11px] font-mono tabular-nums font-bold shrink-0 text-slate-400';
         }
       }
 
@@ -292,11 +253,8 @@ const LeaderboardBridge = ({
       }
     });
 
-    // Update Lap, Sector & Official Broadcast Flag Indicator
+    // Update Lap Counter
     const lapEl = document.getElementById('gp-lap-display');
-    const sectorEl = document.getElementById('gp-sector-display');
-    const flagSwatch = document.getElementById('gp-flag-swatch');
-    const flagText = document.getElementById('gp-flag-text');
     const leaderTel = leaderPosRef.current || racers[0]?.tel;
     const currentLap = leaderTel
       ? Math.min(TOTAL_LAPS, Math.max(1, Math.floor(Math.max(0, leaderTel.totalDistance) / trackPerimeter) + 1))
@@ -306,44 +264,13 @@ const LeaderboardBridge = ({
     if (lapEl && leaderTel) {
       if (hasLeaderCrossed) {
         lapEl.textContent = finishedWord;
-        lapEl.className = 'text-emerald-400 whitespace-nowrap';
+        lapEl.className =
+          'text-[11px] font-mono tabular-nums font-bold text-emerald-400 whitespace-nowrap shrink-0';
       } else {
         lapEl.textContent = `${lapWord} ${currentLap}/${TOTAL_LAPS}`;
-        lapEl.className = isDaytona ? 'text-[#FACC15] whitespace-nowrap' : 'text-white whitespace-nowrap';
-      }
-    }
-    if (sectorEl && leaderTel) {
-      sectorEl.textContent = hasLeaderCrossed ? 'FIN' : `S${leaderTel.sector}`;
-    }
-    if (flagSwatch && flagText) {
-      if (!isSpinning && !isReplayActive && !activeWinnerId) {
-        flagSwatch.className = 'w-2.5 h-2 bg-slate-500 shrink-0';
-        flagText.textContent = 'GRID DE LARGADA';
-        flagText.className = 'font-bold text-slate-300 truncate';
-      } else if (isReplayActive) {
-        flagSwatch.className = hasLeaderCrossed
-          ? 'w-2.5 h-2 bg-amber-400 shrink-0'
-          : 'w-2.5 h-2 bg-sky-400 shrink-0';
-        flagText.textContent = hasLeaderCrossed ? 'FOTO-FINISH' : 'REPLAY';
-        flagText.className = hasLeaderCrossed ? 'font-extrabold text-amber-400 truncate' : 'font-bold text-sky-400 truncate';
-      } else if (isSpinning && startPhase !== 'racing') {
-        flagSwatch.className = isDaytona
-          ? 'w-2.5 h-2 bg-[#FACC15] shrink-0'
-          : 'w-2.5 h-2 bg-[#E10600] shrink-0';
-        flagText.textContent = isDaytona ? 'ALINHAMENTO' : 'PROCEDIMENTO';
-        flagText.className = isDaytona ? 'font-bold text-[#FACC15] truncate' : 'font-bold text-red-400 truncate';
-      } else if (hasLeaderCrossed) {
-        flagSwatch.className = 'w-2.5 h-2 bg-amber-400 shrink-0';
-        flagText.textContent = 'QUADRICULADA';
-        flagText.className = 'font-extrabold text-amber-400 truncate';
-      } else if (currentLap >= TOTAL_LAPS) {
-        flagSwatch.className = 'w-2.5 h-2 bg-white shrink-0';
-        flagText.textContent = isDaytona ? 'BAND. BRANCA' : 'VOLTA FINAL';
-        flagText.className = 'font-extrabold text-white truncate';
-      } else {
-        flagSwatch.className = 'w-2.5 h-2 bg-emerald-500 shrink-0';
-        flagText.textContent = isDaytona ? 'BAND. VERDE' : 'PISTA LIVRE';
-        flagText.className = 'font-bold text-emerald-400 truncate';
+        lapEl.className = `text-[11px] font-mono tabular-nums font-bold whitespace-nowrap shrink-0 ${
+          isDaytona ? 'text-[#FACC15]' : 'text-slate-200'
+        }`;
       }
     }
 
@@ -891,7 +818,7 @@ export const RaceDisplay = () => {
   const [activeAngle, setActiveAngle] = useState<ActiveBroadcastAngle>('idle');
   const [focusedDriverId, setFocusedDriverId] = useState<string | null>(null);
   const [broadcastDriverId, setBroadcastDriverId] = useState<string | null>(null);
-  const [isHudCollapsed, setIsHudCollapsed] = useState(false);
+  const [isHudCollapsed, setIsHudCollapsed] = useState(true);
   const [finishBanner, setFinishBanner] = useState<FinishBannerState>(HIDDEN_FINISH_BANNER);
 
   const [playbackSpeed, setPlaybackSpeed] = useState<RacePlaybackSpeed>(1);

@@ -18,7 +18,7 @@ import {
 import { LiveRacerTelemetry } from './raceSimulation';
 
 export type F1CameraMode = 'tcam' | 'rearwing' | 'tvpod' | 'trackside' | 'helicopter';
-export type NascarCameraMode = 'roof' | 'bumperpack' | 'rearbumper' | 'wallcam' | 'blimp';
+export type NascarCameraMode = 'packchase' | 'roof' | 'bumperpack' | 'rearbumper' | 'wallcam' | 'blimp';
 
 export type ManualCameraMode = 'auto' | 'photofinish' | F1CameraMode | NascarCameraMode;
 
@@ -206,12 +206,12 @@ export const RaceCameraAndAudio = ({
         // even if the user had a manual camera angle active!
         const isLiveFinishLineShot = !isReplayActive && startPhase === 'racing' && areCarsVisibleFromLine;
 
-        const defaultCategoryAction: ActiveBroadcastAngle = isDaytona ? 'roof' : 'tvpod';
+        const defaultCategoryAction: ActiveBroadcastAngle = isDaytona ? 'packchase' : 'tvpod';
 
         if (!hasInitializedLaunchCutRef.current && (startPhase === 'racing' || isReplayActive)) {
           hasInitializedLaunchCutRef.current = true;
           lastAngleSwitchTimeRef.current = simElapsed;
-          nextAngleCutIntervalRef.current = 3.0;
+          nextAngleCutIntervalRef.current = isDaytona ? 3.8 : 3.0;
           lastDriverSwitchTimeRef.current = simElapsed;
           nextDriverCutIntervalRef.current = 2.2;
           if (!focusedDriverId) {
@@ -239,7 +239,7 @@ export const RaceCameraAndAudio = ({
         } else if (isReplayActive) {
           chosenAngle = areCarsVisibleFromLine ? 'photofinish' : defaultCategoryAction;
         } else if (isFinalApproach) {
-          chosenAngle = isDaytona ? 'bumperpack' : 'tvpod';
+          chosenAngle = isDaytona ? 'packchase' : 'tvpod';
         } else if (simElapsed - lastAngleSwitchTimeRef.current > nextAngleCutIntervalRef.current) {
           lastAngleSwitchTimeRef.current = simElapsed;
 
@@ -249,21 +249,39 @@ export const RaceCameraAndAudio = ({
           const p1p2Close =
             sortedCars.length > 1 && sortedCars[0].totalDistance - sortedCars[1].totalDistance < 26;
 
-          const candidates: ActiveBroadcastAngle[] = isDaytona
-            ? ['roof', 'wallcam', 'blimp', 'bumperpack']
-            : ['tvpod', 'trackside', 'helicopter', 'tcam'];
-
-          if (
-            currentFocusCar?.drsActive ||
-            currentFocusCar?.inSlipstream ||
-            currentFocusCar?.battleState === 'SIDE_BY_SIDE' ||
-            currentFocusCar?.battleState === 'PULL_OUT' ||
-            focusIdx > 0
-          ) {
-            candidates.push(isDaytona ? 'bumperpack' : 'tcam', isDaytona ? 'roof' : 'tvpod');
-          }
-          if (focusIdx === 0 && p1p2Close) {
-            candidates.push(isDaytona ? 'rearbumper' : 'rearwing');
+          let candidates: ActiveBroadcastAngle[];
+          if (isDaytona) {
+            // Stock Car Auto Director: ~80%+ wide overview & trackside cameras for clear pack-leader readability
+            candidates = ['packchase', 'wallcam', 'blimp', 'packchase', 'wallcam', 'blimp'];
+            const wasOnboard = isChassisOnboardAngle(activeAngleRef.current);
+            if (!wasOnboard) {
+              // Rare single onboard slot (~15-20% cut chance, never two onboard cuts in a row)
+              if (focusIdx === 0 && p1p2Close) {
+                candidates.push('rearbumper');
+              } else if (
+                currentFocusCar?.inSlipstream ||
+                currentFocusCar?.battleState === 'SIDE_BY_SIDE' ||
+                currentFocusCar?.battleState === 'PULL_OUT'
+              ) {
+                candidates.push(Math.random() < 0.5 ? 'roof' : 'bumperpack');
+              } else {
+                candidates.push('roof');
+              }
+            }
+          } else {
+            candidates = ['tvpod', 'trackside', 'helicopter', 'tcam'];
+            if (
+              currentFocusCar?.drsActive ||
+              currentFocusCar?.inSlipstream ||
+              currentFocusCar?.battleState === 'SIDE_BY_SIDE' ||
+              currentFocusCar?.battleState === 'PULL_OUT' ||
+              focusIdx > 0
+            ) {
+              candidates.push('tcam', 'tvpod');
+            }
+            if (focusIdx === 0 && p1p2Close) {
+              candidates.push('rearwing');
+            }
           }
 
           const filtered = candidates.filter(
@@ -275,10 +293,16 @@ export const RaceCameraAndAudio = ({
           recentAnglesRef.current.push(chosenAngle);
           if (recentAnglesRef.current.length > 3) recentAnglesRef.current.shift();
 
-          nextAngleCutIntervalRef.current =
-            isForwardOnboardAngle(chosenAngle) || isRearOnboardAngle(chosenAngle)
+          const isChosenOnboard = isForwardOnboardAngle(chosenAngle) || isRearOnboardAngle(chosenAngle);
+          if (isDaytona) {
+            nextAngleCutIntervalRef.current = isChosenOnboard
+              ? 1.8 + Math.random() * 0.7
+              : 3.4 + Math.random() * 1.4;
+          } else {
+            nextAngleCutIntervalRef.current = isChosenOnboard
               ? 2.4 + Math.random() * 1.0
               : 2.9 + Math.random() * 1.3;
+          }
 
           if ((chosenAngle === 'trackside' || chosenAngle === 'wallcam') && currentFocusCar) {
             const aheadPose = getCircuitPosition(currentFocusCar.totalDistance + 36, 0, trackStyle);
@@ -550,6 +574,30 @@ export const RaceCameraAndAudio = ({
           }
 
           // =================== STOCK CAR (SUPER OVAL) CAMERAS ===================
+          case 'packchase': {
+            // Wide elevated external chase framing the lead battle & pack clearly
+            const secondCar = sortedCars[1];
+            const packWeighted =
+              secondCar && Math.abs(targetCar.totalDistance - secondCar.totalDistance) < 30;
+            const focusX = packWeighted ? THREE.MathUtils.lerp(targetCar.x, secondCar.x, 0.35) : targetCar.x;
+            const focusY = packWeighted ? THREE.MathUtils.lerp(targetCar.y, secondCar.y, 0.35) : targetCar.y;
+            const focusZ = packWeighted ? THREE.MathUtils.lerp(targetCar.z, secondCar.z, 0.35) : targetCar.z;
+
+            _desiredCamPos.set(
+              focusX - 12.5 * cdx + 2.8 * cdz,
+              focusY + 4.7 - slopeSin * 6.5,
+              focusZ - 12.5 * cdz - 2.8 * cdx
+            );
+            _desiredLookAt.set(
+              focusX + 18 * cdx,
+              focusY + 1.1 + slopeSin * 16,
+              focusZ + 18 * cdz
+            );
+            targetFov.current = 46 + speedNorm * 7 + (targetCar.inSlipstream ? 2 : 0);
+            dampRate = 8.5;
+            lookDamp = 14;
+            break;
+          }
           case 'roof': {
             // Stock Car Roof Cam mounted cleanly above the 0.96m fastback roof on 31° banking
             setCarLocalPoint(_desiredCamPos, -0.12, 1.38, 0);
@@ -572,26 +620,33 @@ export const RaceCameraAndAudio = ({
             break;
           }
           case 'wallcam': {
-            // Turn / SAFER Wall telephoto cam capturing high-banked pack pass-by
+            // Turn / SAFER Wall broadcast cam with wider framing for multi-car oval passes
             _desiredCamPos.copy(tracksidePosRef.current);
-            _desiredLookAt.set(targetCar.x + dx * 4, targetCar.y + 0.85, targetCar.z + dz * 4);
-            targetFov.current = 30;
+            _desiredLookAt.set(targetCar.x + dx * 4.5, targetCar.y + 0.9, targetCar.z + dz * 4.5);
+            targetFov.current = 35;
             dampRate = 40;
             lookDamp = 16;
             break;
           }
           case 'blimp':
           default: {
-            // Panoramic Airship high aerial Tri-Oval view
-            const orbit = simElapsed * 0.18;
+            // Panoramic Airship aerial view framing P1/P2 duel cleanly from above
+            const secondCar = sortedCars[1];
+            const packWeighted =
+              secondCar && Math.abs(targetCar.totalDistance - secondCar.totalDistance) < 32;
+            const focusX = packWeighted ? THREE.MathUtils.lerp(targetCar.x, secondCar.x, 0.35) : targetCar.x;
+            const focusY = packWeighted ? THREE.MathUtils.lerp(targetCar.y, secondCar.y, 0.35) : targetCar.y;
+            const focusZ = packWeighted ? THREE.MathUtils.lerp(targetCar.z, secondCar.z, 0.35) : targetCar.z;
+
+            const orbit = simElapsed * 0.22;
             _desiredCamPos.set(
-              targetCar.x + Math.sin(orbit) * 44,
-              targetCar.y + 36 + Math.sin(orbit * 0.5) * 3.0,
-              targetCar.z + Math.cos(orbit) * 44
+              focusX + Math.sin(orbit) * 34,
+              focusY + 26 + Math.sin(orbit * 0.5) * 2.5,
+              focusZ + Math.cos(orbit) * 34
             );
-            _desiredLookAt.set(targetCar.x + 8 * cdx, targetCar.y + 0.8, targetCar.z + 8 * cdz);
-            targetFov.current = 40;
-            dampRate = 4.5;
+            _desiredLookAt.set(focusX + 8 * cdx, focusY + 0.9, focusZ + 8 * cdz);
+            targetFov.current = 42;
+            dampRate = 5;
             break;
           }
         }

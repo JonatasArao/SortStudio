@@ -7,7 +7,6 @@ import {
   ChevronDown,
   ChevronUp,
   RotateCcw,
-  Eye,
   Trophy,
   Play,
   Pause,
@@ -107,20 +106,22 @@ const MONOPOSTO_REPLAY_CAMERAS: CameraOption[] = [
 
 const STOCK_LIVE_CAMERAS: CameraOption[] = [
   { id: 'auto', labelKey: 'race.auto_director', fallback: 'Diretor Auto' },
+  { id: 'packchase', labelKey: 'race.cam_nascar_packchase', fallback: 'Perseguição Ampla' },
+  { id: 'wallcam', labelKey: 'race.cam_nascar_wallcam', fallback: 'Curva / Muro' },
+  { id: 'blimp', labelKey: 'race.cam_nascar_blimp', fallback: 'Dirigível Aéreo' },
   { id: 'roof', labelKey: 'race.cam_nascar_roof', fallback: 'Câmera Teto' },
   { id: 'bumperpack', labelKey: 'race.cam_nascar_bumperpack', fallback: 'Para-choque Diant.' },
   { id: 'rearbumper', labelKey: 'race.cam_nascar_rearbumper', fallback: 'Para-choque Tras.' },
-  { id: 'wallcam', labelKey: 'race.cam_nascar_wallcam', fallback: 'Curva / Muro' },
-  { id: 'blimp', labelKey: 'race.cam_nascar_blimp', fallback: 'Dirigível Aéreo' },
 ];
 
 const STOCK_REPLAY_CAMERAS: CameraOption[] = [
   { id: 'auto', labelKey: 'race.cam_photofinish', fallback: 'Foto-Finish' },
+  { id: 'packchase', labelKey: 'race.cam_nascar_packchase', fallback: 'Perseguição Ampla' },
+  { id: 'wallcam', labelKey: 'race.cam_nascar_wallcam', fallback: 'Curva / Muro' },
+  { id: 'blimp', labelKey: 'race.cam_nascar_blimp', fallback: 'Dirigível Aéreo' },
   { id: 'roof', labelKey: 'race.cam_nascar_roof', fallback: 'Câmera Teto' },
   { id: 'bumperpack', labelKey: 'race.cam_nascar_bumperpack', fallback: 'Para-choque Diant.' },
   { id: 'rearbumper', labelKey: 'race.cam_nascar_rearbumper', fallback: 'Para-choque Tras.' },
-  { id: 'wallcam', labelKey: 'race.cam_nascar_wallcam', fallback: 'Curva / Muro' },
-  { id: 'blimp', labelKey: 'race.cam_nascar_blimp', fallback: 'Dirigível Aéreo' },
 ];
 
 const SPEED_OPTIONS: RacePlaybackSpeed[] = [1, 0.5, 0.25];
@@ -135,6 +136,7 @@ const ANGLE_LABEL_MAP: Record<ActiveBroadcastAngle, { key: string; fallback: str
   tvpod: { key: 'race.cam_f1_tvpod', fallback: 'Perseguição' },
   trackside: { key: 'race.cam_f1_trackside', fallback: 'Pista Lateral' },
   helicopter: { key: 'race.cam_f1_helicopter', fallback: 'Helicóptero' },
+  packchase: { key: 'race.cam_nascar_packchase', fallback: 'Perseguição Ampla' },
   roof: { key: 'race.cam_nascar_roof', fallback: 'Câmera Teto' },
   bumperpack: { key: 'race.cam_nascar_bumperpack', fallback: 'Para-choque Diant.' },
   rearbumper: { key: 'race.cam_nascar_rearbumper', fallback: 'Para-choque Tras.' },
@@ -143,7 +145,7 @@ const ANGLE_LABEL_MAP: Record<ActiveBroadcastAngle, { key: string; fallback: str
 };
 
 /**
- * Minimalist Bottom-Right Telemetry Card shared across both categories.
+ * Flattened single-row Bottom-Center Telemetry Strip shared across both categories.
  * Animated at 20Hz via DOM IDs (transform: scaleX) without React re-renders.
  */
 const CompactTelemetryCard = ({
@@ -160,79 +162,66 @@ const CompactTelemetryCard = ({
   return (
     <section
       aria-label="Telemetria"
-      className="pointer-events-none select-none w-[212px] sm:w-[232px] rounded-lg bg-[#0d0f17]/88 backdrop-blur-md border border-white/12 shadow-[0_12px_32px_rgba(0,0,0,0.68)] overflow-hidden"
+      className="pointer-events-none select-none w-fit max-w-[calc(100vw-1.5rem)] rounded-lg bg-[#0d0f17]/88 backdrop-blur-md border border-white/12 shadow-[0_10px_28px_rgba(0,0,0,0.68)] overflow-hidden"
     >
-      <div
-        className={`w-full h-[2px] ${isSuperOval ? 'bg-[#FACC15]' : 'bg-[#E10600]'}`}
-        aria-hidden="true"
-      />
+      <div className="px-3 py-1.5 flex items-center gap-2.5 sm:gap-3">
+        {/* Driver identity */}
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span
+            id="onboard-driver-pos"
+            className={`text-[11px] font-race font-black tabular-nums shrink-0 ${
+              isSuperOval ? 'text-[#FACC15]' : 'text-[#ff4d4d]'
+            }`}
+          >
+            P1
+          </span>
+          <span
+            id="onboard-driver-color"
+            className={`w-2 h-2 rounded-xs shrink-0 ${isSuperOval ? 'bg-[#FACC15]' : 'bg-[#E10600]'}`}
+            aria-hidden="true"
+          />
+          <span
+            id="onboard-driver-name"
+            className="text-xs font-semibold text-white tracking-wide uppercase truncate max-w-[84px] sm:max-w-[130px]"
+          >
+            {driverPlaceholder}
+          </span>
+        </div>
 
-      <div className="px-3 py-2.5 flex flex-col gap-2">
-        {/* Driver identity line */}
-        <div className="flex items-center justify-between gap-2 min-w-0">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span
-              id="onboard-driver-pos"
-              className={`text-[11px] font-race font-black tabular-nums shrink-0 ${
-                isSuperOval ? 'text-[#FACC15]' : 'text-[#ff4d4d]'
-              }`}
-            >
-              P1
-            </span>
-            <span
-              id="onboard-driver-color"
-              className={`w-2 h-2 rounded-xs shrink-0 ${isSuperOval ? 'bg-[#FACC15]' : 'bg-[#E10600]'}`}
-              aria-hidden="true"
-            />
-            <span
-              id="onboard-driver-name"
-              className="text-xs font-semibold text-white tracking-wide uppercase truncate"
-            >
-              {driverPlaceholder}
-            </span>
-          </div>
-          <span className="text-[10px] font-mono font-semibold text-slate-400 uppercase shrink-0">
+        <div className="w-px h-5 bg-white/10 shrink-0" aria-hidden="true" />
+
+        {/* Speed + Unit */}
+        <div className="flex items-baseline gap-1 shrink-0 leading-none">
+          <span
+            id="onboard-driver-speed"
+            className="text-xl sm:text-[23px] font-race italic font-black tabular-nums text-white tracking-tight min-w-[3ch] text-right"
+          >
+            0
+          </span>
+          <span className="text-[9px] font-mono font-semibold text-slate-400 uppercase">
             {isSuperOval ? 'MPH' : 'KM/H'}
           </span>
         </div>
 
-        {/* Speed & Gear core */}
-        <div className="flex items-baseline justify-between gap-2 leading-none">
+        <div className="w-px h-5 bg-white/10 shrink-0" aria-hidden="true" />
+
+        {/* Gear */}
+        <div className="flex items-baseline gap-0.5 tabular-nums shrink-0 leading-none">
+          <span className="text-[9px] font-mono font-bold text-slate-400 uppercase">M</span>
           <span
-            id="onboard-driver-speed"
-            className="text-[30px] sm:text-[32px] font-race italic font-black tabular-nums text-white tracking-tight"
+            id="onboard-driver-gear"
+            className={`text-lg sm:text-xl font-race font-black ${
+              isSuperOval ? 'text-[#FACC15]' : 'text-[#FF3B30]'
+            }`}
           >
-            0
+            1
           </span>
-          <div className="flex items-baseline gap-0.5 tabular-nums">
-            <span className="text-[10px] font-mono font-bold text-slate-400 uppercase">M</span>
-            <span
-              id="onboard-driver-gear"
-              className={`text-xl sm:text-[22px] font-race font-black ${
-                isSuperOval ? 'text-[#FACC15]' : 'text-[#FF3B30]'
-              }`}
-            >
-              1
-            </span>
-          </div>
         </div>
 
-        {/* Sleek horizontal RPM bar */}
-        <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden" aria-hidden="true">
-          <div
-            id="telemetry-rpm-bar"
-            className="w-full h-full rounded-full bg-emerald-400 origin-left"
-            style={{
-              transform: 'scaleX(0)',
-              transition: 'transform 60ms linear, background-color 100ms linear',
-            }}
-          />
-        </div>
-
-        {/* Compact dual Throttle / Brake bars */}
-        <div className="grid grid-cols-2 gap-2 pt-0.5" aria-hidden="true">
+        {/* Stacked mini horizontal Throttle / Brake bars beside gear */}
+        <div className="flex flex-col gap-1 w-[74px] sm:w-[88px] shrink-0" aria-hidden="true">
           <div className="flex items-center gap-1.5">
-            <span className="text-[9px] font-mono font-semibold text-slate-400 uppercase shrink-0">
+            <span className="w-6 text-[8px] font-mono font-semibold text-slate-400 uppercase leading-none shrink-0">
               {throttleLabel}
             </span>
             <div className="flex-1 h-1 rounded-full bg-white/10 overflow-hidden">
@@ -244,7 +233,7 @@ const CompactTelemetryCard = ({
             </div>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="text-[9px] font-mono font-semibold text-slate-400 uppercase shrink-0">
+            <span className="w-6 text-[8px] font-mono font-semibold text-slate-400 uppercase leading-none shrink-0">
               {brakeLabel}
             </span>
             <div className="flex-1 h-1 rounded-full bg-white/10 overflow-hidden">
@@ -256,6 +245,18 @@ const CompactTelemetryCard = ({
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Full-width RPM bar along the base */}
+      <div className="w-full h-[3px] bg-white/10 overflow-hidden" aria-hidden="true">
+        <div
+          id="telemetry-rpm-bar"
+          className="w-full h-full bg-emerald-400 origin-left"
+          style={{
+            transform: 'scaleX(0)',
+            transition: 'transform 60ms linear, background-color 100ms linear',
+          }}
+        />
       </div>
     </section>
   );
@@ -320,71 +321,35 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
 
   return (
     <>
-      {/* ================= UNIFIED VERTICAL TIMING TOWER (BOTH CATEGORIES) ================= */}
+      {/* ================= SIMPLIFIED AUTO-SIZING TIMING TOWER ================= */}
       <aside
         aria-label={t('race.pos', 'POS')}
-        className="absolute top-3 bottom-3 max-sm:bottom-48 sm:top-5 sm:bottom-5 left-3 sm:left-5 z-20 w-56 sm:w-64 flex flex-col overflow-hidden shadow-[0_16px_40px_rgba(0,0,0,0.72)] race-carbon-surface race-chamfer border border-white/14"
+        className="absolute top-3 left-3 sm:top-4 sm:left-4 z-20 w-48 sm:w-56 max-h-[calc(100%-8.5rem)] xl:max-h-[calc(100%-3rem)] flex flex-col rounded-lg bg-[#0d0f17]/88 backdrop-blur-md border border-white/12 shadow-[0_12px_32px_rgba(0,0,0,0.68)] overflow-hidden"
       >
         <div
-          className={`w-full h-[3px] shrink-0 ${isSuperOval ? 'bg-[#FACC15]' : 'bg-[#E10600]'}`}
+          className={`w-full h-[2px] shrink-0 ${isSuperOval ? 'bg-[#FACC15]' : 'bg-[#E10600]'}`}
           aria-hidden="true"
         />
 
-        {/* Neutral Championship Header */}
-        <div className="px-2.5 py-2 border-b flex items-center justify-between gap-2 shrink-0 bg-[#1B1D28] border-white/10">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span
-              className={`inline-flex items-center px-1.5 py-0.5 font-race font-black italic text-[10px] tracking-tight uppercase race-tag-skew shrink-0 ${
-                isSuperOval ? 'bg-[#FACC15] text-slate-950' : 'bg-[#E10600] text-white'
-              }`}
-            >
-              {isSuperOval ? 'SC' : 'GP'}
-            </span>
-            <div className="flex flex-col leading-none min-w-0">
-              <span className="text-[9px] font-race font-bold tracking-[0.14em] uppercase text-slate-400 truncate">
-                {isSuperOval
-                  ? t('race.class_stock', 'STOCK CAR')
-                  : t('race.class_monoposto', 'MONOPOSTO')}
-              </span>
-              <span className="text-[11px] font-race font-extrabold italic tracking-wider uppercase text-white truncate">
-                {isSuperOval
-                  ? t('race.super_oval_upper', 'SUPER OVAL')
-                  : t('race.circuit_misto_upper', 'CIRCUITO MISTO')}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1 text-[11px] font-race tabular-nums font-extrabold shrink-0 pr-1.5">
-            <span
-              id="gp-lap-display"
-              className={`whitespace-nowrap ${isSuperOval ? 'text-[#FACC15]' : 'text-white'}`}
-            >
-              {t('race.lap', 'VOLTA')} 1/{TOTAL_LAPS}
-            </span>
-            <span className="text-slate-600" aria-hidden="true">
-              ·
-            </span>
-            <span id="gp-sector-display" className="text-slate-300 whitespace-nowrap">
-              S1
-            </span>
-          </div>
-        </div>
-
-        {/* Track Flag Status Strip */}
-        <div className="px-2.5 py-1 border-b flex items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-wider shrink-0 bg-[#101219] border-white/8">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span id="gp-flag-swatch" className="w-2.5 h-2 bg-slate-500 shrink-0" aria-hidden="true" />
-            <span id="gp-flag-text" className="font-bold text-slate-300 truncate">
-              {t('race.start_grid', 'GRID DE LARGADA')}
-            </span>
-          </div>
-          <span className="text-[9px] font-race font-bold tracking-widest text-slate-400 whitespace-nowrap shrink-0">
-            {isReplayActive ? 'REPLAY' : isSuperOval ? 'OVAL' : 'GP'}
+        {/* Compact Header: Category + Lap */}
+        <div className="px-3 py-2 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
+          <span className="text-[11px] font-race font-extrabold tracking-wider uppercase text-white truncate">
+            {isSuperOval
+              ? t('race.class_stock', 'STOCK CAR')
+              : t('race.class_monoposto', 'MONOPOSTO')}
+          </span>
+          <span
+            id="gp-lap-display"
+            className={`text-[11px] font-mono tabular-nums font-bold whitespace-nowrap shrink-0 ${
+              isSuperOval ? 'text-[#FACC15]' : 'text-slate-200'
+            }`}
+          >
+            {t('race.lap', 'VOLTA')} 1/{TOTAL_LAPS}
           </span>
         </div>
 
-        {/* Dynamic 20Hz Live Leaderboard Stack */}
-        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
+        {/* Auto-Sized Leaderboard List */}
+        <div className="overflow-y-auto no-scrollbar">
           <div
             className="relative w-full transition-all duration-300"
             style={{ height: `${slices.length * rowHeight}px` }}
@@ -399,11 +364,11 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                   id={`leaderboard-racer-${slice.item.id}`}
                   onClick={() => onSelectDriver(isSelected ? null : slice.item.id)}
                   title={t('race.click_focus', 'Clique para focar a câmera neste piloto')}
-                  className={`absolute left-0 right-0 flex items-center gap-2 px-2 border-b border-white/6 text-left transition-transform duration-300 ease-out cursor-pointer ${
+                  className={`absolute left-0 right-0 flex items-center gap-2 px-2.5 border-b border-white/6 last:border-b-0 text-left transition-transform duration-300 ease-out cursor-pointer ${
                     isSelected
                       ? isSuperOval
-                        ? 'bg-[#FACC15]/20'
-                        : 'bg-[#E10600]/24'
+                        ? 'bg-[#FACC15]/18'
+                        : 'bg-[#E10600]/22'
                       : isTracked && (isSpinning || isReplayActive)
                         ? 'bg-white/8'
                         : 'hover:bg-white/6'
@@ -416,33 +381,27 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                 >
                   <span
                     id={`leaderboard-rank-${slice.item.id}`}
-                    className={`w-5 h-5 flex items-center justify-center text-[11px] font-race tabular-nums font-black shrink-0 ${
+                    className={`w-4 text-center text-[11px] font-mono tabular-nums font-bold shrink-0 ${
                       i === 0
                         ? isSuperOval
-                          ? 'bg-[#FACC15] text-slate-950 race-tag-skew'
-                          : 'bg-white text-slate-950 race-tag-skew'
-                        : 'text-slate-300'
+                          ? 'text-[#FACC15]'
+                          : 'text-white'
+                        : 'text-slate-400'
                     }`}
                   >
                     {i + 1}
                   </span>
-                  <span className="w-[3px] h-4 shrink-0" style={{ backgroundColor: slice.color }} />
-                  <span className="text-[12px] sm:text-[13px] font-race font-bold text-slate-100 tracking-wide uppercase truncate flex-1">
+                  <span
+                    className="w-1.5 h-3.5 rounded-xs shrink-0"
+                    style={{ backgroundColor: slice.color }}
+                    aria-hidden="true"
+                  />
+                  <span className="text-xs font-semibold text-slate-100 uppercase truncate flex-1">
                     {slice.item.text}
                   </span>
-                  {isSelected && (
-                    <Eye
-                      className={`w-3 h-3 shrink-0 ${isSuperOval ? 'text-[#FACC15]' : 'text-[#ff4d4d]'}`}
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span
-                    id={`leaderboard-aero-${slice.item.id}`}
-                    className="text-[9px] font-race font-extrabold tracking-wider uppercase shrink-0 whitespace-nowrap"
-                  />
                   <span
                     id={`leaderboard-gap-${slice.item.id}`}
-                    className="text-[10px] font-mono tabular-nums text-slate-300 shrink-0 min-w-[46px] text-right whitespace-nowrap"
+                    className="text-[10px] font-mono tabular-nums text-slate-400 shrink-0 text-right whitespace-nowrap"
                   />
                 </button>
               );
@@ -450,36 +409,22 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
           </div>
         </div>
 
-        {/* Tower Footer */}
-        <div className="px-2.5 py-1.5 border-t flex items-center justify-between gap-2 shrink-0 bg-[#14151E] border-white/10">
-          {focusedDriverId ? (
-            <>
-              <span className="text-[10px] font-race font-bold uppercase tracking-wider truncate text-amber-400">
-                {t('race.focus_locked', 'Foco manual ativo')}
-              </span>
-              <button
-                type="button"
-                onClick={() => onSelectDriver(null)}
-                className="text-[10px] font-race font-bold uppercase text-slate-300 hover:text-white flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <RotateCcw className="w-2.5 h-2.5" />
-                <span>{t('race.unlock_director', 'Liderança Auto')}</span>
-              </button>
-            </>
-          ) : (
-            <div className="w-full flex items-center justify-between text-[10px] font-race font-bold tracking-wider uppercase tabular-nums text-slate-400">
-              <span className="whitespace-nowrap">
-                {slices.length} {t('race.drivers_count', 'PILOTOS')}
-              </span>
-              <span aria-hidden="true" className="text-slate-600">
-                ·
-              </span>
-              <span className="whitespace-nowrap">
-                {TOTAL_LAPS} {t('race.laps_upper', 'VOLTAS')}
-              </span>
-            </div>
-          )}
-        </div>
+        {/* Contextual Manual-Focus Reset (only shown when user clicks a driver) */}
+        {focusedDriverId && (
+          <div className="px-3 py-1.5 border-t border-white/10 flex items-center justify-between gap-2 shrink-0 bg-white/4">
+            <span className="text-[10px] font-semibold text-amber-400 truncate">
+              {t('race.focus_locked', 'Foco manual ativo')}
+            </span>
+            <button
+              type="button"
+              onClick={() => onSelectDriver(null)}
+              className="text-[10px] font-semibold text-slate-200 hover:text-white flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <RotateCcw className="w-2.5 h-2.5" />
+              <span>{t('race.unlock_director', 'Auto')}</span>
+            </button>
+          </div>
+        )}
       </aside>
 
       {/* Top-Center Unified Start Sequence Banner */}
@@ -687,17 +632,9 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
         </div>
       )}
 
-      {/* ================= LAYER 1: MINIMALIST BOTTOM-RIGHT TELEMETRY CARD ================= */}
+      {/* ================= LAYER 1: FLATTENED BOTTOM-CENTER TELEMETRY STRIP ================= */}
       {showBroadcastLayer && (
-        <div
-          className={`absolute right-3 sm:right-4 z-20 pointer-events-none transition-all duration-200 ${
-            isHudCollapsed
-              ? 'bottom-3 sm:bottom-4'
-              : isReplayActive
-                ? 'bottom-[102px] xl:bottom-4'
-                : 'bottom-[62px] xl:bottom-4'
-          }`}
-        >
+        <div className="absolute bottom-2.5 sm:bottom-3.5 left-1/2 -translate-x-1/2 z-20 pointer-events-none">
           <CompactTelemetryCard
             isSuperOval={isSuperOval}
             driverPlaceholder={t('race.driver_placeholder', 'PILOTO')}
@@ -707,140 +644,76 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
         </div>
       )}
 
-      {/* ================= LAYER 2: COLLAPSIBLE CENTER-BOTTOM CAMERA & DIRECTOR BAR ================= */}
-      {showBroadcastLayer && isHudCollapsed && (
-        <div className="absolute bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 z-30">
+      {/* ================= LAYER 2: COLLAPSIBLE TOP-RIGHT BROADCAST & REPLAY PANEL ================= */}
+      {showBroadcastLayer && (
+        <div
+          className={`absolute top-3 right-3 sm:top-4 sm:right-4 z-30 flex flex-col rounded-lg bg-[#0d0f17]/88 backdrop-blur-md border border-white/12 shadow-[0_12px_32px_rgba(0,0,0,0.68)] overflow-hidden transition-[width] duration-200 ${
+            isHudCollapsed ? 'w-fit min-w-[136px] max-w-[190px]' : 'w-60 sm:w-64 max-h-[calc(100%-8.5rem)]'
+          }`}
+        >
+          <div
+            className={`w-full h-[2px] shrink-0 ${isSuperOval ? 'bg-[#FACC15]' : 'bg-[#E10600]'}`}
+            aria-hidden="true"
+          />
+
+          {/* Always-visible 2-line Broadcast Status & Camera Trigger */}
           <button
             type="button"
             onClick={onToggleHudCollapsed}
-            className={`px-3.5 py-2 border shadow-xl text-[11px] font-semibold flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer rounded-lg bg-[#0d0f17]/88 backdrop-blur-md text-slate-100 hover:brightness-110 ${
-              isSuperOval ? 'border-[#FACC15]/45' : 'border-white/16'
-            }`}
+            aria-expanded={!isHudCollapsed}
+            title={isHudCollapsed ? t('race.show_hud', 'Expandir transmissão') : t('race.hide_hud', 'Retrair transmissão')}
+            className="w-full px-3 py-2 flex items-center justify-between gap-3 text-left hover:bg-white/6 transition-colors cursor-pointer shrink-0"
           >
-            <Video className={`w-3.5 h-3.5 shrink-0 ${isSuperOval ? 'text-[#FACC15]' : 'text-[#E10600]'}`} />
-            <span>{t('race.show_hud', 'Câmeras')}</span>
-            <span className="text-slate-500" aria-hidden="true">
-              ·
-            </span>
-            <span className="font-mono text-[10px] uppercase text-slate-300">{activeAngleLabel}</span>
-            <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
-          </button>
-        </div>
-      )}
-
-      {showBroadcastLayer && !isHudCollapsed && (
-        <div className="absolute bottom-2.5 sm:bottom-3 left-1/2 -translate-x-1/2 z-30 w-full max-w-3xl xl:max-w-[calc(100vw-35rem)] px-3">
-          <div className="w-full shadow-[0_14px_38px_rgba(0,0,0,0.78)] overflow-hidden border race-carbon-surface race-chamfer-sm border-white/15">
-            {/* Replay Playback Bar */}
-            {isReplayActive && (
-              <div className="px-3 py-1.5 bg-[#121726] border-b border-white/10 flex flex-wrap md:flex-nowrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 shrink-0">
-                  <span
-                    className={`px-2 py-0.5 text-[10px] font-race font-extrabold italic tracking-wider uppercase whitespace-nowrap race-tag-skew ${
-                      isSuperOval ? 'bg-[#FACC15] text-slate-950' : 'bg-[#E10600] text-white'
-                    }`}
-                  >
-                    REPLAY
-                  </span>
-                  <span className="text-[11px] font-mono tabular-nums text-slate-300 whitespace-nowrap">
-                    {replayTimeSeconds.toFixed(1)}s / {replayDurationSeconds.toFixed(1)}s
-                  </span>
-                  <button
-                    type="button"
-                    onClick={onTogglePause}
-                    className={`px-2 py-1 rounded-sm text-[11px] font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
-                      isPaused
-                        ? 'bg-amber-500/20 text-amber-300 border-amber-400/50'
-                        : 'bg-white/6 hover:bg-white/12 text-slate-200 border-white/12'
-                    }`}
-                    title={isPaused ? t('race.resume', 'Continuar') : t('race.pause', 'Pausar')}
-                  >
-                    {isPaused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
-                    <span className="hidden sm:inline">
-                      {isPaused ? t('race.resume', 'Play') : t('race.pause', 'Pausar')}
-                    </span>
-                  </button>
-
-                  <div className="flex items-center gap-0.5 bg-[#0b0e16] p-0.5 rounded-sm border border-white/10">
-                    {SPEED_OPTIONS.map((spd) => {
-                      const active = playbackSpeed === spd;
-                      return (
-                        <button
-                          key={spd}
-                          type="button"
-                          onClick={() => onChangePlaybackSpeed(spd)}
-                          className={`px-1.5 py-0.5 rounded-xs text-[10px] font-mono tabular-nums font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                            active
-                              ? isSuperOval
-                                ? 'bg-[#FACC15] text-slate-950'
-                                : 'bg-[#E10600] text-white'
-                              : 'text-slate-400 hover:text-white'
-                          }`}
-                        >
-                          {spd}x
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="flex-1 min-w-[110px] flex items-center">
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.005}
-                    value={replayProgress}
-                    onChange={(e) => onSeekReplay(parseFloat(e.target.value))}
-                    aria-label={t('race.replay_timeline', 'Linha do tempo do replay')}
-                    className={`w-full h-1.5 rounded-lg appearance-none cursor-pointer bg-slate-700 ${
-                      isSuperOval ? 'accent-[#FACC15]' : 'accent-[#E10600]'
-                    }`}
-                  />
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={onRestartReplay}
-                    className="px-2 py-1 rounded-sm bg-white/8 hover:bg-white/15 border border-white/12 text-[11px] font-semibold text-slate-100 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    <span>{t('race.replay_restart', 'Rever')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onRejectFromReplay}
-                    className="px-2 py-1 rounded-sm bg-white/5 hover:bg-red-500/20 border border-white/12 hover:border-red-400/40 text-[11px] font-semibold text-slate-300 hover:text-red-200 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                    title={t('horizonDisplay.reject', 'Rejeitar')}
-                  >
-                    <X className="w-3 h-3" />
-                    <span className="hidden sm:inline">{t('horizonDisplay.reject', 'Rejeitar')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onExitReplay}
-                    className={`px-2.5 py-1 rounded-sm text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer shadow-sm ${
-                      isSuperOval
-                        ? 'bg-[#FACC15] hover:bg-[#fde047] text-slate-950'
-                        : 'bg-[#E10600] hover:bg-[#ff1e17] text-white'
-                    }`}
-                  >
-                    <Trophy className="w-3 h-3" />
-                    <span>{t('race.go_podium', 'Ver Pódio')}</span>
-                  </button>
-                </div>
-              </div>
+            <div className="flex flex-col leading-tight min-w-0">
+              <span
+                className={`flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider ${
+                  isReplayActive
+                    ? 'text-sky-400'
+                    : isSuperOval
+                      ? 'text-[#FACC15]'
+                      : 'text-[#ff4d4d]'
+                }`}
+              >
+                <Video className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>{isReplayActive ? t('race.replay_label', 'Replay') : t('race.live_label', 'Ao Vivo')}</span>
+              </span>
+              <span className="text-xs font-semibold text-white truncate mt-0.5">{activeAngleLabel}</span>
+            </div>
+            {isHudCollapsed ? (
+              <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
+            ) : (
+              <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
             )}
+          </button>
 
-            {/* Main Camera & Director Control Row */}
-            <div className="px-2.5 py-1.5 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
-              <div className="flex items-center gap-2 shrink-0">
+          {/* Expanded Vertical Controls */}
+          {!isHudCollapsed && (
+            <div className="border-t border-white/10 overflow-y-auto no-scrollbar">
+              {/* Driver Cycling & Auto Focus */}
+              <div className="px-3 py-2 border-b border-white/10 flex items-center justify-between gap-2">
+                {focusedDriverId ? (
+                  <button
+                    type="button"
+                    onClick={() => onSelectDriver(null)}
+                    className={`text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap truncate cursor-pointer ${
+                      isSuperOval ? 'text-[#FACC15] hover:text-white' : 'text-amber-400 hover:text-white'
+                    }`}
+                    title={t('race.unlock_director', 'Liderança Auto')}
+                  >
+                    <RotateCcw className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{t('race.unlock_director', 'Liderança Auto')}</span>
+                  </button>
+                ) : (
+                  <span className="text-[10px] font-mono font-semibold text-emerald-400 uppercase tracking-wider truncate">
+                    {t('race.director_battle', 'Disputa P1·P2')}
+                  </span>
+                )}
+
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
                     onClick={() => onCycleDriver(-1)}
-                    className="w-7 h-7 rounded-sm bg-white/6 hover:bg-white/14 border border-white/12 flex items-center justify-center text-slate-200 cursor-pointer"
+                    className="w-7 h-7 rounded-md bg-white/6 hover:bg-white/14 border border-white/10 flex items-center justify-center text-slate-200 cursor-pointer"
                     title={t('race.prev_driver', 'Piloto anterior')}
                   >
                     <ChevronLeft className="w-4 h-4" />
@@ -848,78 +721,131 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                   <button
                     type="button"
                     onClick={() => onCycleDriver(1)}
-                    className="w-7 h-7 rounded-sm bg-white/6 hover:bg-white/14 border border-white/12 flex items-center justify-center text-slate-200 cursor-pointer"
+                    className="w-7 h-7 rounded-md bg-white/6 hover:bg-white/14 border border-white/10 flex items-center justify-center text-slate-200 cursor-pointer"
                     title={t('race.next_driver', 'Próximo piloto')}
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>
+              </div>
 
-                <div className="hidden md:flex items-center gap-1.5 text-[11px] text-slate-300 shrink-0">
-                  <Video className={`w-3.5 h-3.5 shrink-0 ${isSuperOval ? 'text-[#FACC15]' : 'text-[#E10600]'}`} />
-                  <span className="font-mono font-bold uppercase tracking-wider text-[10px] text-white whitespace-nowrap">
-                    {activeAngleLabel}
-                  </span>
-                  <span className="text-slate-600" aria-hidden="true">
-                    ·
-                  </span>
-                  {focusedDriverId ? (
+              {/* Camera Selector Grid */}
+              <div className="p-2.5 grid grid-cols-2 gap-1.5">
+                {cameraOptions.map((cam) => {
+                  const isActive = manualCamera === cam.id;
+                  return (
+                    <button
+                      key={cam.id}
+                      type="button"
+                      onClick={() => onSelectCamera(cam.id)}
+                      className={`px-2 py-1.5 rounded-md text-[11px] font-semibold transition-colors truncate text-left cursor-pointer ${
+                        isActive
+                          ? isSuperOval
+                            ? 'bg-[#FACC15] text-slate-950 font-bold shadow-sm'
+                            : 'bg-[#E10600] text-white font-bold shadow-sm'
+                          : 'bg-white/5 text-slate-300 hover:bg-white/12 hover:text-white'
+                      }`}
+                    >
+                      {t(cam.labelKey, cam.fallback)}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Replay Playback Controls */}
+              {isReplayActive && (
+                <div className="px-3 py-2.5 border-t border-white/10 bg-[#121726]/75 flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-1.5">
                     <button
                       type="button"
-                      onClick={() => onSelectDriver(null)}
-                      className={`text-[10px] font-semibold flex items-center gap-1 whitespace-nowrap cursor-pointer ${
-                        isSuperOval ? 'text-[#FACC15] hover:text-white' : 'text-amber-400 hover:text-white'
+                      onClick={onTogglePause}
+                      className={`px-2 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                        isPaused
+                          ? 'bg-amber-500/20 text-amber-300 border-amber-400/50'
+                          : 'bg-white/6 hover:bg-white/12 text-slate-200 border-white/12'
                       }`}
-                      title={t('race.unlock_director', 'Liderança Auto')}
+                      title={isPaused ? t('race.resume', 'Continuar') : t('race.pause', 'Pausar')}
                     >
-                      <RotateCcw className="w-3 h-3" />
-                      <span>{t('race.unlock_director', 'Liderança Auto')}</span>
+                      {isPaused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
+                      <span>{isPaused ? t('race.resume', 'Play') : t('race.pause', 'Pausar')}</span>
                     </button>
-                  ) : (
-                    <span className="text-[10px] font-mono font-semibold text-emerald-400 uppercase tracking-wider whitespace-nowrap">
-                      {t('race.director_battle', 'Disputa P1·P2')}
+
+                    <div className="flex items-center gap-0.5 bg-[#0b0e16] p-0.5 rounded-md border border-white/10">
+                      {SPEED_OPTIONS.map((spd) => {
+                        const active = playbackSpeed === spd;
+                        return (
+                          <button
+                            key={spd}
+                            type="button"
+                            onClick={() => onChangePlaybackSpeed(spd)}
+                            className={`px-1.5 py-0.5 rounded-xs text-[10px] font-mono tabular-nums font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                              active
+                                ? isSuperOval
+                                  ? 'bg-[#FACC15] text-slate-950'
+                                  : 'bg-[#E10600] text-white'
+                                : 'text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {spd}x
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.005}
+                      value={replayProgress}
+                      onChange={(e) => onSeekReplay(parseFloat(e.target.value))}
+                      aria-label={t('race.replay_timeline', 'Linha do tempo do replay')}
+                      className={`flex-1 h-1.5 rounded-lg appearance-none cursor-pointer bg-slate-700 ${
+                        isSuperOval ? 'accent-[#FACC15]' : 'accent-[#E10600]'
+                      }`}
+                    />
+                    <span className="text-[10px] font-mono tabular-nums text-slate-300 whitespace-nowrap shrink-0">
+                      {replayTimeSeconds.toFixed(1)}s/{replayDurationSeconds.toFixed(1)}s
                     </span>
-                  )}
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={onRestartReplay}
+                      className="px-2 py-1 rounded-md bg-white/8 hover:bg-white/15 border border-white/12 text-[10px] font-semibold text-slate-100 flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3 shrink-0" />
+                      <span>{t('race.replay_restart', 'Rever')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onRejectFromReplay}
+                      className="px-2 py-1 rounded-md bg-white/5 hover:bg-red-500/20 border border-white/12 hover:border-red-400/40 text-[10px] font-semibold text-slate-300 hover:text-red-200 flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
+                      title={t('horizonDisplay.reject', 'Rejeitar')}
+                    >
+                      <X className="w-3 h-3 shrink-0" />
+                      <span>{t('horizonDisplay.reject', 'Rejeitar')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onExitReplay}
+                      className={`px-2 py-1 rounded-md text-[10px] font-bold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer shadow-sm ${
+                        isSuperOval
+                          ? 'bg-[#FACC15] hover:bg-[#fde047] text-slate-950'
+                          : 'bg-[#E10600] hover:bg-[#ff1e17] text-white'
+                      }`}
+                    >
+                      <Trophy className="w-3 h-3 shrink-0" />
+                      <span>{t('race.go_podium', 'Pódio')}</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-                <div className="flex items-center gap-1 shrink-0">
-                  {cameraOptions.map((cam) => {
-                    const isActive = manualCamera === cam.id;
-                    return (
-                      <button
-                        key={cam.id}
-                        type="button"
-                        onClick={() => onSelectCamera(cam.id)}
-                        className={`px-2.5 py-1.5 rounded-sm text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                          isActive
-                            ? isSuperOval
-                              ? 'bg-[#FACC15] text-slate-950 font-bold shadow-sm'
-                              : 'bg-[#E10600] text-white font-bold shadow-sm'
-                            : 'bg-white/5 text-slate-300 hover:bg-white/12 hover:text-white'
-                        }`}
-                      >
-                        {t(cam.labelKey, cam.fallback)}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="w-px h-5 bg-white/12 mx-0.5 shrink-0" aria-hidden="true" />
-
-                <button
-                  type="button"
-                  onClick={onToggleHudCollapsed}
-                  className="px-2 py-1.5 rounded-sm bg-white/5 hover:bg-white/12 border border-white/10 text-[11px] font-semibold text-slate-300 hover:text-white flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                  title={t('race.hide_hud', 'Ocultar Câmeras')}
-                >
-                  <ChevronDown className="w-3.5 h-3.5" />
-                  <span className="hidden lg:inline">{t('race.hide_hud', 'Ocultar Câmeras')}</span>
-                </button>
-              </div>
+              )}
             </div>
-          </div>
+          )}
         </div>
       )}
     </>
