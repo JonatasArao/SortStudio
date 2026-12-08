@@ -1,97 +1,96 @@
 import * as THREE from 'three';
 
-const _projScreenMatrix = new THREE.Matrix4();
-const _cullSphere = new THREE.Sphere();
+const _sphere = new THREE.Sphere();
 
 export const frameVisibility = {
+  focusTarget: new THREE.Vector3(),
+  cameraPosition: new THREE.Vector3(),
   frustum: new THREE.Frustum(),
-  camPos: new THREE.Vector3(-4, 24, 186),
-  focusTarget: new THREE.Vector3(25, 14.5, 154),
-  initialized: false,
+  projScreenMatrix: new THREE.Matrix4(),
+  ready: false,
 };
 
-/**
- * Updates the shared camera frustum & world focus once per frame after the broadcast camera moves.
- */
-export function updateFrameVisibility(camera: THREE.Camera, lookAtTarget?: THREE.Vector3) {
+export const updateFrameVisibility = (
+  camera: THREE.Camera,
+  focusTarget: THREE.Vector3
+): void => {
   camera.updateMatrixWorld();
-  _projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-  frameVisibility.frustum.setFromProjectionMatrix(_projScreenMatrix);
-  frameVisibility.camPos.copy(camera.position);
-  if (lookAtTarget) {
-    frameVisibility.focusTarget.copy(lookAtTarget);
-  }
-  frameVisibility.initialized = true;
-}
+  frameVisibility.cameraPosition.copy(camera.position);
+  frameVisibility.focusTarget.copy(focusTarget);
+  frameVisibility.projScreenMatrix.multiplyMatrices(
+    camera.projectionMatrix,
+    camera.matrixWorldInverse
+  );
+  frameVisibility.frustum.setFromProjectionMatrix(frameVisibility.projScreenMatrix);
+  frameVisibility.ready = true;
+};
 
-/**
- * Tests whether a bounding sphere lies inside both the active camera frustum and maximum view distance.
- */
-export function testSphereVisibility(
+export const testSphereVisibility = (
   x: number,
   y: number,
   z: number,
   radius: number,
   maxDistSq: number
-): { inView: boolean; distSq: number } {
-  const dx = x - frameVisibility.camPos.x;
-  const dy = y - frameVisibility.camPos.y;
-  const dz = z - frameVisibility.camPos.z;
+): { inView: boolean; distSq: number } => {
+  if (!frameVisibility.ready) {
+    return { inView: true, distSq: 0 };
+  }
+
+  const dx = x - frameVisibility.cameraPosition.x;
+  const dy = y - frameVisibility.cameraPosition.y;
+  const dz = z - frameVisibility.cameraPosition.z;
   const distSq = dx * dx + dy * dy + dz * dz;
 
-  if (!frameVisibility.initialized) {
-    return { inView: true, distSq };
-  }
   if (distSq > maxDistSq) {
     return { inView: false, distSq };
   }
-  // Never cull objects immediately surrounding/carrying an onboard camera lens
-  const nearGuard = radius + 6;
-  if (distSq <= nearGuard * nearGuard) {
-    return { inView: true, distSq };
-  }
 
-  _cullSphere.center.set(x, y, z);
-  _cullSphere.radius = radius;
-  return {
-    inView: frameVisibility.frustum.intersectsSphere(_cullSphere),
-    distSq,
-  };
-}
+  _sphere.center.set(x, y, z);
+  _sphere.radius = radius;
+  const inView = frameVisibility.frustum.intersectsSphere(_sphere);
 
-/**
- * Splits instanced world transforms into spatial grid sectors so each sector gets
- * a tight bounding sphere for automatic Three.js frustum culling.
- */
-export function sectorizeTransforms<T extends { position: [number, number, number] }>(
-  items: T[],
-  cols = 3,
-  rows = 2
-): T[][] {
-  if (items.length <= 6) return items.length > 0 ? [items] : [];
+  return { inView, distSq };
+};
+
+export const sectorizeTransforms = <T extends { position: [number, number, number] }>(
+  transforms: T[],
+  cols: number,
+  rows: number
+): T[][] => {
+  if (transforms.length === 0) return [];
+  const safeCols = Math.max(1, cols);
+  const safeRows = Math.max(1, rows);
 
   let minX = Infinity;
   let maxX = -Infinity;
   let minZ = Infinity;
   let maxZ = -Infinity;
-  for (let i = 0; i < items.length; i++) {
-    const [x, , z] = items[i].position;
+
+  for (let i = 0; i < transforms.length; i++) {
+    const [x, , z] = transforms[i].position;
     if (x < minX) minX = x;
     if (x > maxX) maxX = x;
     if (z < minZ) minZ = z;
     if (z > maxZ) maxZ = z;
   }
 
-  const spanX = Math.max(1, maxX - minX);
-  const spanZ = Math.max(1, maxZ - minZ);
-  const buckets: T[][] = Array.from({ length: cols * rows }, () => []);
+  const spanX = Math.max(1e-3, maxX - minX);
+  const spanZ = Math.max(1e-3, maxZ - minZ);
+  const buckets = new Map<number, T[]>();
 
-  for (let i = 0; i < items.length; i++) {
-    const [x, , z] = items[i].position;
-    const cx = Math.min(cols - 1, Math.max(0, Math.floor(((x - minX) / spanX) * cols)));
-    const cz = Math.min(rows - 1, Math.max(0, Math.floor(((z - minZ) / spanZ) * rows)));
-    buckets[cz * cols + cx].push(items[i]);
+  for (let i = 0; i < transforms.length; i++) {
+    const t = transforms[i];
+    const [x, , z] = t.position;
+    const col = Math.min(safeCols - 1, Math.floor(((x - minX) / spanX) * safeCols));
+    const row = Math.min(safeRows - 1, Math.floor(((z - minZ) / spanZ) * safeRows));
+    const key = row * safeCols + col;
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = [];
+      buckets.set(key, bucket);
+    }
+    bucket.push(t);
   }
 
-  return buckets.filter((b) => b.length > 0);
-}
+  return Array.from(buckets.values());
+};

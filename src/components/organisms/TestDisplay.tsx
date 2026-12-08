@@ -276,7 +276,7 @@ export const TestDisplay: React.FC = () => {
       `Tipo de Simulação: ${report.isStandard ? 'Sorteios Sequenciais' : 'Torneios de Eliminação'}`,
       `Direção do Balanceamento: ${report.config.balanceDirection === 'favor_winners' ? 'Favorecer quem vence mais' : 'Favorecer quem perde'}`,
       `Acumulação (${report.config.balanceDirection === 'favor_winners' ? 'Vitórias' : 'Derrotas'}): ${report.config.pitySystemEnabled ? 'Sim' : 'Não'}`,
-      `${report.config.balanceDirection === 'favor_winners' ? 'Aumento por Vitórias' : 'Redução por Vitórias'}: ${report.config.balanceWeightsByWins ? `Sim (${report.config.balanceWeightsMode})` : 'Não'}`,
+      `${report.config.balanceDirection === 'favor_winners' ? 'Redução por Derrotas' : 'Redução por Vitórias'}: ${report.config.balanceWeightsByWins ? `Sim (${report.config.balanceWeightsMode})` : 'Não'}`,
       `Anti-Repetição: ${report.config.antiRepetitionEnabled ? `Sim (${report.config.antiRepetitionCount})` : 'Não'}`,
       `Infrações de Anti-Repetição: ${report.antiRepetitionViolations}`,
       ``,
@@ -661,11 +661,11 @@ export const TestDisplay: React.FC = () => {
               />
             </div>
 
-            {/* 4. Balance by Wins */}
+            {/* 4. Balance by Wins / Losses */}
             <div className="bg-[var(--studio-card)] p-3 rounded-xl border border-[var(--studio-border)] flex flex-col justify-between gap-2">
               <div className="flex items-center justify-between gap-3">
                 <div className="font-semibold text-[var(--studio-text)] text-[11px]">
-                  {balanceDirection === 'favor_winners' ? 'Aumento por Vitórias' : 'Redução por Vitórias'}
+                  {balanceDirection === 'favor_winners' ? 'Redução por Derrotas' : 'Redução por Vitórias'}
                 </div>
                 <input
                   type="checkbox"
@@ -684,10 +684,10 @@ export const TestDisplay: React.FC = () => {
                 >
                   {balanceDirection === 'favor_winners' ? (
                     <>
-                      <option value="linear">Linear: peso × (V + 1)</option>
-                      <option value="quadratic">Quadrático: peso × (V + 1)²</option>
-                      <option value="cubic">Cúbico: peso × (V + 1)³</option>
-                      <option value="relative">Relativo: peso × ((V + 1) / (min + 1))³</option>
+                      <option value="linear">Linear: peso / (D + 1)</option>
+                      <option value="quadratic">Quadrático: peso / (D + 1)²</option>
+                      <option value="cubic">Cúbico: peso / (D + 1)³</option>
+                      <option value="relative">Relativo: peso × ((min + 1) / (D + 1))³</option>
                     </>
                   ) : (
                     <>

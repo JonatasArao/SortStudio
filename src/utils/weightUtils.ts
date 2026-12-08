@@ -46,17 +46,26 @@ export const calculateWeights = (
     });
   }
 
-  // If using relative mode, calculate minimum wins among non-excluded active participants
+  const totalDraws = scopedResults.length;
+
+  // If using relative mode, calculate minimum wins (or minimum losses in favor_winners) among non-excluded active participants
   let minWinCount = 0;
+  let minLossCount = 0;
   if (balanceWeightsByWins && balanceWeightsMode === 'relative') {
     const nonExcludedWins: number[] = [];
+    const nonExcludedLosses: number[] = [];
     items.forEach(item => {
       if (!isAntiRepetitionExcluded(item)) {
-        nonExcludedWins.push(itemWinCounts.get(item.id) || 0);
+        const wins = itemWinCounts.get(item.id) || 0;
+        nonExcludedWins.push(wins);
+        nonExcludedLosses.push(Math.max(0, totalDraws - wins));
       }
     });
     if (nonExcludedWins.length > 0) {
       minWinCount = Math.min(...nonExcludedWins);
+    }
+    if (nonExcludedLosses.length > 0) {
+      minLossCount = Math.min(...nonExcludedLosses);
     }
   }
 
@@ -96,16 +105,17 @@ export const calculateWeights = (
     if (balanceWeightsByWins) {
       const winCount = itemWinCounts.get(item.id) || 0;
       if (isFavorWinners) {
+        const lossCount = Math.max(0, totalDraws - winCount);
         if (balanceWeightsMode === 'relative') {
-          const factor = Math.pow((winCount + 1) / (minWinCount + 1), 3);
+          const factor = Math.pow((minLossCount + 1) / (lossCount + 1), 3);
           finalWeight = finalWeight * factor;
-        } else if (winCount > 0) {
+        } else if (lossCount > 0) {
           if (balanceWeightsMode === 'linear') {
-            finalWeight = finalWeight * (winCount + 1);
+            finalWeight = finalWeight / (lossCount + 1);
           } else if (balanceWeightsMode === 'cubic') {
-            finalWeight = finalWeight * Math.pow(winCount + 1, 3);
+            finalWeight = finalWeight / Math.pow(lossCount + 1, 3);
           } else {
-            finalWeight = finalWeight * Math.pow(winCount + 1, 2);
+            finalWeight = finalWeight / Math.pow(lossCount + 1, 2);
           }
         }
       } else {
@@ -124,7 +134,11 @@ export const calculateWeights = (
       }
     }
 
-    finalWeight = Number(finalWeight.toFixed(2));
+    if (finalWeight > 0) {
+      finalWeight = Math.max(0.000001, Number(finalWeight.toFixed(6)));
+    } else {
+      finalWeight = 0;
+    }
 
     // Only active, valid (non-excluded) participants are considered in drawn weights
     if (hasBeenDrawn && finalWeight > 0) {
@@ -162,23 +176,23 @@ export const calculateWeights = (
     switch (newItemWeightMode) {
       case 'boosted':
         // Boost: +20% over the highest valid drawn participant (no flat +1)
-        matchedWeight = Number((maxDrawnWeight * 1.20).toFixed(2));
+        matchedWeight = Math.max(0.000001, Number((maxDrawnWeight * 1.20).toFixed(6)));
         break;
       case 'median':
-        matchedWeight = Number(medianDrawnWeight.toFixed(2));
+        matchedWeight = Math.max(0.000001, Number(medianDrawnWeight.toFixed(6)));
         break;
       case 'average':
-        matchedWeight = Number(averageDrawnWeight.toFixed(2));
+        matchedWeight = Math.max(0.000001, Number(averageDrawnWeight.toFixed(6)));
         break;
       case 'min':
-        matchedWeight = Number(minDrawnWeight.toFixed(2));
+        matchedWeight = Math.max(0.000001, Number(minDrawnWeight.toFixed(6)));
         break;
       case 'base':
         matchedWeight = 1;
         break;
       case 'max':
       default:
-        matchedWeight = Number(maxDrawnWeight.toFixed(2));
+        matchedWeight = Math.max(0.000001, Number(maxDrawnWeight.toFixed(6)));
         break;
     }
   }
@@ -190,21 +204,32 @@ export const calculateWeights = (
     }
 
     if (!entry.hasBeenDrawn) {
-      let weightToApply = entry.item.weight !== undefined ? entry.item.weight : 1;
-      if (pitySystemEnabled) {
+      const baseWeight = entry.item.weight !== undefined ? entry.item.weight : 1;
+      let weightToApply = isFavorWinners ? entry.finalWeight : baseWeight;
+
+      if (isFavorWinners) {
+        if ((pitySystemEnabled || balanceWeightsByWins) && ignoreNewItemWeight) {
+          if (newItemWeightMode === 'base') {
+            weightToApply = baseWeight;
+          } else {
+            weightToApply = hasValidDrawnItems ? matchedWeight : baseWeight;
+          }
+        }
+      } else if (pitySystemEnabled) {
         if (ignoreNewItemWeight) {
           if (newItemWeightMode === 'base') {
-            weightToApply = entry.item.weight !== undefined ? entry.item.weight : 1;
+            weightToApply = baseWeight;
           } else {
-            weightToApply = hasValidDrawnItems ? matchedWeight : (entry.item.weight !== undefined ? entry.item.weight : 1);
+            weightToApply = hasValidDrawnItems ? matchedWeight : baseWeight;
           }
         } else {
-          weightToApply = isFavorWinners
-            ? (entry.item.weight !== undefined ? entry.item.weight : 1)
-            : (entry.item.weight !== undefined ? entry.item.weight : 1) + scopedResults.length;
+          weightToApply = baseWeight + scopedResults.length;
         }
       }
-      return { ...entry, tentativeWeight: Number(weightToApply.toFixed(2)) };
+      return {
+        ...entry,
+        tentativeWeight: weightToApply > 0 ? Math.max(0.000001, Number(weightToApply.toFixed(6))) : 0,
+      };
     }
 
     return { ...entry, tentativeWeight: entry.finalWeight };
@@ -222,8 +247,8 @@ export const calculateWeights = (
 
     let finalWeight = curr.tentativeWeight;
 
-    // Apply the 50% maximum chance cap on new participants equalized by pity
-    if (!curr.hasBeenDrawn && pitySystemEnabled) {
+    // Apply the 50% maximum chance cap on new participants equalized by pity/balancing
+    if (!curr.hasBeenDrawn && (pitySystemEnabled || (isFavorWinners && balanceWeightsByWins && ignoreNewItemWeight))) {
       const otherValidWeightsSum = all.reduce((sum, other, j) => {
         if (idx === j || other.isExcluded) return sum;
         return sum + other.tentativeWeight;
@@ -232,7 +257,7 @@ export const calculateWeights = (
       // If weight exceeds the sum of all other valid participants, chance would exceed 50%.
       // We cap the weight at otherValidWeightsSum so chance is at most 50%.
       if (otherValidWeightsSum > 0 && finalWeight > otherValidWeightsSum) {
-        finalWeight = Number(otherValidWeightsSum.toFixed(2));
+        finalWeight = Math.max(0.000001, Number(otherValidWeightsSum.toFixed(6)));
       }
     }
 

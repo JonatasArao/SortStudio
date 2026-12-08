@@ -461,7 +461,7 @@ export const GeneralSettings = () => {
                 {
                   id: 'favor_winners' as const,
                   title: t('settings.general.balanceDirectionFavorWinners', 'Embalo (Favorecer quem vence mais)'),
-                  desc: t('settings.general.balanceDirectionFavorWinnersDesc', 'Inverte as regras: aumenta chances e acumula bônus para quem mais vence.'),
+                  desc: t('settings.general.balanceDirectionFavorWinnersDesc', 'Inverte as regras: reduz chances por derrotas e acumula bônus por vitórias.'),
                   icon: Crown,
                   activeClass: 'border-amber-500/60 bg-amber-500/10 ring-1 ring-amber-500/40',
                   iconClass: 'text-amber-600 dark:text-amber-400',
@@ -506,20 +506,16 @@ export const GeneralSettings = () => {
             <div className="flex items-center justify-between gap-4">
               <div className="flex-1">
                 <label className="text-sm font-medium text-[var(--studio-text)] flex items-center gap-2">
-                  {balanceDirection === 'favor_winners' ? (
-                    <TrendingUp size={15} className="text-amber-600 dark:text-amber-400" />
-                  ) : (
-                    <TrendingDown size={15} className="text-amber-600 dark:text-amber-400" />
-                  )}
+                  <TrendingDown size={15} className="text-amber-600 dark:text-amber-400" />
                   <span>
                     {balanceDirection === 'favor_winners'
-                      ? t('settings.general.boostByWins', 'Aumento por Vitórias')
+                      ? t('settings.general.reduceByLosses', 'Redução por Derrotas')
                       : t('settings.general.reduceByWins')}
                   </span>
                 </label>
                 <p className="text-xs text-[var(--studio-text-muted)] mt-1">
                   {balanceDirection === 'favor_winners'
-                    ? t('settings.general.boostByWinsDesc', 'Aumenta a chance de quem já foi sorteado mais vezes.')
+                    ? t('settings.general.reduceByLossesDesc', 'Reduz a chance de quem acumula mais derrotas.')
                     : t('settings.general.reduceByWinsDesc')}
                 </p>
               </div>
@@ -533,28 +529,28 @@ export const GeneralSettings = () => {
                     id: 'linear',
                     label: t('settings.general.balanceWeightsModeLinear', 'Suave (Linear)'),
                     desc: balanceDirection === 'favor_winners'
-                      ? t('settings.general.balanceWeightsModeLinearBoostDesc', 'chances = peso × (vitórias + 1)')
+                      ? t('settings.general.balanceWeightsModeLinearLossDesc', 'chances = peso / (derrotas + 1)')
                       : t('settings.general.balanceWeightsModeLinearDesc', 'chances = peso / (vitórias + 1)'),
                   },
                   {
                     id: 'quadratic',
                     label: t('settings.general.balanceWeightsModeQuadratic', 'Moderado (Quadrático)'),
                     desc: balanceDirection === 'favor_winners'
-                      ? t('settings.general.balanceWeightsModeQuadraticBoostDesc', 'chances = peso × (vitórias + 1)²')
+                      ? t('settings.general.balanceWeightsModeQuadraticLossDesc', 'chances = peso / (derrotas + 1)²')
                       : t('settings.general.balanceWeightsModeQuadraticDesc', 'chances = peso / (vitórias + 1)²'),
                   },
                   {
                     id: 'cubic',
                     label: t('settings.general.balanceWeightsModeCubic', 'Agressivo (Cúbico)'),
                     desc: balanceDirection === 'favor_winners'
-                      ? t('settings.general.balanceWeightsModeCubicBoostDesc', 'chances = peso × (vitórias + 1)³')
+                      ? t('settings.general.balanceWeightsModeCubicLossDesc', 'chances = peso / (derrotas + 1)³')
                       : t('settings.general.balanceWeightsModeCubicDesc', 'chances = peso / (vitórias + 1)³'),
                   },
                   {
                     id: 'relative',
                     label: t('settings.general.balanceWeightsModeRelative', 'Relativo Dinâmico (Normalizado)'),
                     desc: balanceDirection === 'favor_winners'
-                      ? t('settings.general.balanceWeightsModeRelativeBoostDesc', 'chances = peso × ((vitórias + 1) / (mín. vitórias + 1))³')
+                      ? t('settings.general.balanceWeightsModeRelativeLossDesc', 'chances = peso × ((mín. derrotas + 1) / (derrotas + 1))³')
                       : t('settings.general.balanceWeightsModeRelativeDesc', 'chances = peso × ((mín. vitórias + 1) / (vitórias + 1))³'),
                   },
                 ].map(mode => (
