@@ -30,7 +30,6 @@ export const CC0_MODELS = {
     pitsGarage: `${MODEL_BASE}scenery/pitsGarage.glb`,
     pitsOffice: `${MODEL_BASE}scenery/pitsOffice.glb`,
     tentClosedLong: `${MODEL_BASE}scenery/tentClosedLong.glb`,
-    overheadLights: `${MODEL_BASE}scenery/overheadLights.glb`,
     bannerTowerRed: `${MODEL_BASE}scenery/bannerTowerRed.glb`,
     lightPostLarge: `${MODEL_BASE}scenery/lightPostLarge.glb`,
     camera: `${MODEL_BASE}scenery/camera_exclusive.glb`,
@@ -47,7 +46,6 @@ export function preloadCC0RaceAssets(trackStyle: RaceTrackStyle = 'interlagos') 
   useGLTF.preload(CC0_MODELS.scenery.pitsGarage);
   useGLTF.preload(CC0_MODELS.scenery.pitsOffice);
   useGLTF.preload(CC0_MODELS.scenery.tentClosedLong);
-  useGLTF.preload(CC0_MODELS.scenery.overheadLights);
   useGLTF.preload(CC0_MODELS.scenery.bannerTowerRed);
   useGLTF.preload(CC0_MODELS.scenery.lightPostLarge);
   useGLTF.preload(CC0_MODELS.scenery.camera);
