@@ -12,11 +12,14 @@ export const calculateWeights = (
   antiRepetitionCount: number,
   eliminationMode: boolean,
   wheelType: string,
-  applyPityAndBalance: boolean
+  applyPityAndBalance: boolean,
+  balanceDirection: 'favor_losers' | 'favor_winners' = 'favor_losers'
 ): (Item & { weight: number })[] => {
   if (eliminationMode || wheelType === 'horizon' || !applyPityAndBalance) {
     return items.map(i => ({ ...i, weight: wheelType === 'horizon' ? 1 : (i.weight !== undefined ? i.weight : 1) }));
   }
+
+  const isFavorWinners = balanceDirection === 'favor_winners';
 
   // 1. Identify participants excluded by the anti-repetition system (Two-Stage hard constraint)
   let recentWinnersSlice: Result[] = [];
@@ -33,9 +36,9 @@ export const calculateWeights = (
     );
   };
 
-  // Precompute win counts for all items if balanceWeightsByWins is true
+  // Precompute win counts for all items when needed
   const itemWinCounts = new Map<string, number>();
-  if (balanceWeightsByWins) {
+  if (balanceWeightsByWins || (pitySystemEnabled && isFavorWinners)) {
     items.forEach(item => {
       const itemText = item.text.trim().toLowerCase();
       const count = scopedResults.filter(r => r.id === item.id || r.text.trim().toLowerCase() === itemText).length;
@@ -81,22 +84,42 @@ export const calculateWeights = (
 
     if (pitySystemEnabled) {
       if (hasBeenDrawn) {
-        finalWeight += idx;
+        if (isFavorWinners) {
+          const winCount = itemWinCounts.get(item.id) || 0;
+          finalWeight += winCount;
+        } else {
+          finalWeight += idx;
+        }
       }
     }
 
     if (balanceWeightsByWins) {
       const winCount = itemWinCounts.get(item.id) || 0;
-      if (balanceWeightsMode === 'relative') {
-        const factor = Math.pow((minWinCount + 1) / (winCount + 1), 3);
-        finalWeight = finalWeight * factor;
-      } else if (winCount > 0) {
-        if (balanceWeightsMode === 'linear') {
-          finalWeight = finalWeight / (winCount + 1);
-        } else if (balanceWeightsMode === 'cubic') {
-          finalWeight = finalWeight / Math.pow(winCount + 1, 3);
-        } else {
-          finalWeight = finalWeight / Math.pow(winCount + 1, 2);
+      if (isFavorWinners) {
+        if (balanceWeightsMode === 'relative') {
+          const factor = Math.pow((winCount + 1) / (minWinCount + 1), 3);
+          finalWeight = finalWeight * factor;
+        } else if (winCount > 0) {
+          if (balanceWeightsMode === 'linear') {
+            finalWeight = finalWeight * (winCount + 1);
+          } else if (balanceWeightsMode === 'cubic') {
+            finalWeight = finalWeight * Math.pow(winCount + 1, 3);
+          } else {
+            finalWeight = finalWeight * Math.pow(winCount + 1, 2);
+          }
+        }
+      } else {
+        if (balanceWeightsMode === 'relative') {
+          const factor = Math.pow((minWinCount + 1) / (winCount + 1), 3);
+          finalWeight = finalWeight * factor;
+        } else if (winCount > 0) {
+          if (balanceWeightsMode === 'linear') {
+            finalWeight = finalWeight / (winCount + 1);
+          } else if (balanceWeightsMode === 'cubic') {
+            finalWeight = finalWeight / Math.pow(winCount + 1, 3);
+          } else {
+            finalWeight = finalWeight / Math.pow(winCount + 1, 2);
+          }
         }
       }
     }
@@ -176,7 +199,9 @@ export const calculateWeights = (
             weightToApply = hasValidDrawnItems ? matchedWeight : (entry.item.weight !== undefined ? entry.item.weight : 1);
           }
         } else {
-          weightToApply = (entry.item.weight !== undefined ? entry.item.weight : 1) + scopedResults.length;
+          weightToApply = isFavorWinners
+            ? (entry.item.weight !== undefined ? entry.item.weight : 1)
+            : (entry.item.weight !== undefined ? entry.item.weight : 1) + scopedResults.length;
         }
       }
       return { ...entry, tentativeWeight: Number(weightToApply.toFixed(2)) };

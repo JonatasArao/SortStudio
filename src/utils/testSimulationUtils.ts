@@ -12,6 +12,7 @@ export interface TestSimulationConfig {
   pitySystemEnabled: boolean;
   balanceWeightsByWins: boolean;
   balanceWeightsMode: 'linear' | 'quadratic' | 'cubic' | 'relative';
+  balanceDirection?: 'favor_losers' | 'favor_winners';
   ignoreNewItemWeight: boolean;
   newItemWeightMode: 'boosted' | 'max' | 'median' | 'average' | 'min' | 'base';
   antiRepetitionEnabled: boolean;
@@ -345,7 +346,8 @@ export const runTestSimulation = (
         config.antiRepetitionCount,
         false,
         config.wheelType,
-        true
+        true,
+        config.balanceDirection || 'favor_losers'
       );
 
       let recentWinnersSlice: Result[] = [];

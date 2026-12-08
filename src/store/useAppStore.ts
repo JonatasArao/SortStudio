@@ -61,6 +61,8 @@ interface AppState {
   balanceWeightsMode: 'linear' | 'quadratic' | 'cubic' | 'relative';
   setBalanceWeightsMode: (mode: 'linear' | 'quadratic' | 'cubic' | 'relative') => void;
   setBalanceWeightsByWins: (balanceWeightsByWins: boolean) => void;
+  balanceDirection: 'favor_losers' | 'favor_winners';
+  setBalanceDirection: (direction: 'favor_losers' | 'favor_winners') => void;
   balanceScope: 'all' | 'current_season';
   setBalanceScope: (scope: 'all' | 'current_season') => void;
   
@@ -328,6 +330,8 @@ export const useAppStore = create<AppState>((set) => ({
   balanceWeightsMode: 'quadratic',
   setBalanceWeightsMode: (balanceWeightsMode) => set({ balanceWeightsMode }),
   setBalanceWeightsByWins: (balanceWeightsByWins) => set({ balanceWeightsByWins }),
+  balanceDirection: 'favor_losers',
+  setBalanceDirection: (balanceDirection) => set({ balanceDirection }),
   balanceScope: 'all',
   setBalanceScope: (balanceScope) => set({ balanceScope }),
   seasons: [],

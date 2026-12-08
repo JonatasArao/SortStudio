@@ -193,6 +193,8 @@ export const useAppActions = () => {
           penaltySaveWins: state.penaltySaveWins,
           autoContinueElimination: state.autoContinueElimination,
           balanceWeightsByWins: state.balanceWeightsByWins,
+          balanceWeightsMode: state.balanceWeightsMode,
+          balanceDirection: state.balanceDirection,
           balanceScope: state.balanceScope,
           pitySystemEnabled: state.pitySystemEnabled,
           showPitySystemVisually: state.showPitySystemVisually,
@@ -292,6 +294,9 @@ export const useAppActions = () => {
           }
           if (stateToSet.raceTrackStyle && !['interlagos', 'daytona'].includes(stateToSet.raceTrackStyle)) {
             stateToSet.raceTrackStyle = 'interlagos';
+          }
+          if (stateToSet.balanceDirection && !['favor_losers', 'favor_winners'].includes(stateToSet.balanceDirection)) {
+            stateToSet.balanceDirection = 'favor_losers';
           }
 
           useAppStore.setState(stateToSet);

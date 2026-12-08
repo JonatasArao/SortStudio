@@ -16,6 +16,7 @@ import {
   getCelebrationArenaPose,
 } from './trackCircuit';
 import { LiveRacerTelemetry } from './raceSimulation';
+import { updateFrameVisibility } from './raceVisibility';
 
 export type F1CameraMode = 'tcam' | 'rearwing' | 'tvpod' | 'trackside' | 'helicopter';
 export type NascarCameraMode = 'packchase' | 'roof' | 'bumperpack' | 'rearbumper' | 'wallcam' | 'blimp';
@@ -785,6 +786,8 @@ export const RaceCameraAndAudio = ({
       persCam.fov = THREE.MathUtils.damp(persCam.fov, targetFov.current, 6, dt);
       persCam.updateProjectionMatrix();
     }
+
+    updateFrameVisibility(camera, currentLookAt.current);
   });
 
   return null;

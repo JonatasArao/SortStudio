@@ -42,6 +42,7 @@ export const TestDisplay: React.FC = () => {
   const appPitySystemEnabled = useAppStore(s => s.pitySystemEnabled);
   const appBalanceWeightsByWins = useAppStore(s => s.balanceWeightsByWins);
   const appBalanceWeightsMode = useAppStore(s => s.balanceWeightsMode);
+  const appBalanceDirection = useAppStore(s => s.balanceDirection);
   const appIgnoreNewItemWeight = useAppStore(s => s.ignoreNewItemWeight);
   const appNewItemWeightMode = useAppStore(s => s.newItemWeightMode);
   const appAntiRepetitionEnabled = useAppStore(s => s.antiRepetitionEnabled);
@@ -73,10 +74,15 @@ export const TestDisplay: React.FC = () => {
   const [pityEnabled, setPityEnabled] = useState<boolean>(appPitySystemEnabled);
   const [balanceByWins, setBalanceByWins] = useState<boolean>(appBalanceWeightsByWins);
   const [balanceMode, setBalanceMode] = useState<'linear' | 'quadratic' | 'cubic' | 'relative'>(appBalanceWeightsMode);
+  const [balanceDirection, setBalanceDirection] = useState<'favor_losers' | 'favor_winners'>(appBalanceDirection);
   const [ignoreNewItem, setIgnoreNewItem] = useState<boolean>(appIgnoreNewItemWeight);
   const [newItemMode, setNewItemMode] = useState<'boosted' | 'max' | 'median' | 'average' | 'min' | 'base'>(appNewItemWeightMode);
   const [antiRepetition, setAntiRepetition] = useState<boolean>(appAntiRepetitionEnabled);
   const [antiRepetitionNum, setAntiRepetitionNum] = useState<number>(appAntiRepetitionCount);
+
+  useEffect(() => {
+    setBalanceDirection(appBalanceDirection);
+  }, [appBalanceDirection]);
 
   // UI state
   const [isParamsExpanded, setIsParamsExpanded] = useState<boolean>(false);
@@ -98,6 +104,7 @@ export const TestDisplay: React.FC = () => {
       pityEnabled !== appPitySystemEnabled ||
       balanceByWins !== appBalanceWeightsByWins ||
       balanceMode !== appBalanceWeightsMode ||
+      balanceDirection !== appBalanceDirection ||
       ignoreNewItem !== appIgnoreNewItemWeight ||
       newItemMode !== appNewItemWeightMode ||
       antiRepetition !== appAntiRepetitionEnabled ||
@@ -108,6 +115,7 @@ export const TestDisplay: React.FC = () => {
     pityEnabled, appPitySystemEnabled,
     balanceByWins, appBalanceWeightsByWins,
     balanceMode, appBalanceWeightsMode,
+    balanceDirection, appBalanceDirection,
     ignoreNewItem, appIgnoreNewItemWeight,
     newItemMode, appNewItemWeightMode,
     antiRepetition, appAntiRepetitionEnabled,
@@ -125,6 +133,7 @@ export const TestDisplay: React.FC = () => {
     setPityEnabled(appPitySystemEnabled);
     setBalanceByWins(appBalanceWeightsByWins);
     setBalanceMode(appBalanceWeightsMode);
+    setBalanceDirection(appBalanceDirection);
     setIgnoreNewItem(appIgnoreNewItemWeight);
     setNewItemMode(appNewItemWeightMode);
     setAntiRepetition(appAntiRepetitionEnabled);
@@ -154,6 +163,7 @@ export const TestDisplay: React.FC = () => {
         pitySystemEnabled: pityEnabled,
         balanceWeightsByWins: balanceByWins,
         balanceWeightsMode: balanceMode,
+        balanceDirection,
         ignoreNewItemWeight: ignoreNewItem,
         newItemWeightMode: newItemMode,
         antiRepetitionEnabled: antiRepetition,
@@ -264,8 +274,9 @@ export const TestDisplay: React.FC = () => {
       `Tempo de Execução do Teste: ${report.executionTimeMs} ms`,
       `Base de Histórico: ${report.historyScopeLabel}`,
       `Tipo de Simulação: ${report.isStandard ? 'Sorteios Sequenciais' : 'Torneios de Eliminação'}`,
-      `Pity Ativo: ${report.config.pitySystemEnabled ? 'Sim' : 'Não'}`,
-      `Redução por Vitórias: ${report.config.balanceWeightsByWins ? `Sim (${report.config.balanceWeightsMode})` : 'Não'}`,
+      `Direção do Balanceamento: ${report.config.balanceDirection === 'favor_winners' ? 'Favorecer quem vence mais' : 'Favorecer quem perde'}`,
+      `Acumulação (${report.config.balanceDirection === 'favor_winners' ? 'Vitórias' : 'Derrotas'}): ${report.config.pitySystemEnabled ? 'Sim' : 'Não'}`,
+      `${report.config.balanceDirection === 'favor_winners' ? 'Aumento por Vitórias' : 'Redução por Vitórias'}: ${report.config.balanceWeightsByWins ? `Sim (${report.config.balanceWeightsMode})` : 'Não'}`,
       `Anti-Repetição: ${report.config.antiRepetitionEnabled ? `Sim (${report.config.antiRepetitionCount})` : 'Não'}`,
       `Infrações de Anti-Repetição: ${report.antiRepetitionViolations}`,
       ``,
@@ -557,7 +568,7 @@ export const TestDisplay: React.FC = () => {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
             {/* 1. History Scope for Algorithm (Temporada vs Geral) */}
             <div className="bg-[var(--studio-card)] p-3 rounded-xl border border-[var(--studio-border)] flex flex-col justify-between gap-2">
               <div className="flex items-center justify-between gap-2">
@@ -595,30 +606,72 @@ export const TestDisplay: React.FC = () => {
               </div>
             </div>
 
-            {/* 2. Pity System */}
+            {/* 2. Balance Direction (Equilibrar vs Embalo) */}
+            <div className="bg-[var(--studio-card)] p-3 rounded-xl border border-[var(--studio-border)] flex flex-col justify-between gap-2">
+              <div className="font-semibold text-[var(--studio-text)] text-[11px]">Direção do Balanceamento</div>
+              <div className="text-[11px] text-[var(--studio-text-muted)] leading-snug">
+                {balanceDirection === 'favor_winners'
+                  ? 'Beneficia quem está vencendo mais.'
+                  : 'Equilibra beneficiando quem perde.'}
+              </div>
+              <div className="grid grid-cols-2 gap-1 bg-[var(--studio-input)] p-0.5 rounded-lg border border-[var(--studio-border)]">
+                <button
+                  type="button"
+                  onClick={() => setBalanceDirection('favor_losers')}
+                  className={`py-1 rounded-md text-[10px] font-bold text-center transition-all ${
+                    balanceDirection === 'favor_losers'
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'text-[var(--studio-text-muted)] hover:text-[var(--studio-text)]'
+                  }`}
+                >
+                  Equilibrar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBalanceDirection('favor_winners')}
+                  className={`py-1 rounded-md text-[10px] font-bold text-center transition-all ${
+                    balanceDirection === 'favor_winners'
+                      ? 'bg-amber-600 text-white shadow-sm'
+                      : 'text-[var(--studio-text-muted)] hover:text-[var(--studio-text)]'
+                  }`}
+                >
+                  Embalo (Vencedor)
+                </button>
+              </div>
+            </div>
+
+            {/* 3. Pity System / Win Accumulation */}
             <div className="bg-[var(--studio-card)] p-3 rounded-xl border border-[var(--studio-border)] flex items-center justify-between gap-3">
               <div>
-                <div className="font-semibold text-[var(--studio-text)] text-[11px]">Sistema de Piedade (Pity)</div>
-                <div className="text-[11px] text-[var(--studio-text-muted)] mt-0.5">+1 de peso por sorteio sem vitória</div>
+                <div className="font-semibold text-[var(--studio-text)] text-[11px]">
+                  {balanceDirection === 'favor_winners' ? 'Acumulação por Vitórias' : 'Acumulação por Derrotas'}
+                </div>
+                <div className="text-[11px] text-[var(--studio-text-muted)] mt-0.5">
+                  {balanceDirection === 'favor_winners'
+                    ? '+1 de peso por vitória conquistada'
+                    : '+1 de peso por sorteio sem vitória'}
+                </div>
               </div>
               <input
                 type="checkbox"
                 checked={pityEnabled}
                 onChange={(e) => setPityEnabled(e.target.checked)}
-                aria-label="Ativar sistema de piedade"
+                aria-label="Ativar acumulação de chances"
                 className="w-4 h-4 rounded accent-purple-500 bg-[var(--studio-input)] border-[var(--studio-border)] cursor-pointer shrink-0"
               />
             </div>
 
-            {/* 3. Balance by Wins */}
+            {/* 4. Balance by Wins */}
             <div className="bg-[var(--studio-card)] p-3 rounded-xl border border-[var(--studio-border)] flex flex-col justify-between gap-2">
               <div className="flex items-center justify-between gap-3">
-                <div className="font-semibold text-[var(--studio-text)] text-[11px]">Redução por Vitórias</div>
+                <div className="font-semibold text-[var(--studio-text)] text-[11px]">
+                  {balanceDirection === 'favor_winners' ? 'Aumento por Vitórias' : 'Redução por Vitórias'}
+                </div>
                 <input
                   type="checkbox"
                   checked={balanceByWins}
                   onChange={(e) => setBalanceByWins(e.target.checked)}
-                  aria-label="Ativar redução por vitórias"
+                  aria-label="Ativar balanceamento por vitórias"
                   className="w-4 h-4 rounded accent-purple-500 bg-[var(--studio-input)] border-[var(--studio-border)] cursor-pointer shrink-0"
                 />
               </div>
@@ -626,13 +679,24 @@ export const TestDisplay: React.FC = () => {
                 <select
                   value={balanceMode}
                   onChange={(e) => setBalanceMode(e.target.value as 'linear' | 'quadratic' | 'cubic' | 'relative')}
-                  aria-label="Modo de redução por vitórias"
+                  aria-label="Modo de balanceamento por vitórias"
                   className="w-full bg-[var(--studio-input)] border border-[var(--studio-border)] rounded-lg px-2 py-1 text-[11px] text-[var(--studio-text)] focus:outline-none focus:border-purple-500/60"
                 >
-                  <option value="linear">Linear: peso / (V + 1)</option>
-                  <option value="quadratic">Quadrático: peso / (V + 1)²</option>
-                  <option value="cubic">Cúbico: peso / (V + 1)³</option>
-                  <option value="relative">Relativo: peso × ((min + 1) / (V + 1))³</option>
+                  {balanceDirection === 'favor_winners' ? (
+                    <>
+                      <option value="linear">Linear: peso × (V + 1)</option>
+                      <option value="quadratic">Quadrático: peso × (V + 1)²</option>
+                      <option value="cubic">Cúbico: peso × (V + 1)³</option>
+                      <option value="relative">Relativo: peso × ((V + 1) / (min + 1))³</option>
+                    </>
+                  ) : (
+                    <>
+                      <option value="linear">Linear: peso / (V + 1)</option>
+                      <option value="quadratic">Quadrático: peso / (V + 1)²</option>
+                      <option value="cubic">Cúbico: peso / (V + 1)³</option>
+                      <option value="relative">Relativo: peso × ((min + 1) / (V + 1))³</option>
+                    </>
+                  )}
                 </select>
               )}
             </div>

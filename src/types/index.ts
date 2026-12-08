@@ -104,6 +104,7 @@ export interface AppSettings {
   autoContinueElimination?: boolean;
   balanceWeightsByWins?: boolean;
   balanceWeightsMode?: 'linear' | 'quadratic' | 'cubic' | 'relative';
+  balanceDirection?: 'favor_losers' | 'favor_winners';
   balanceScope?: 'all' | 'current_season';
   pitySystemEnabled?: boolean;
   showPitySystemVisually?: boolean;

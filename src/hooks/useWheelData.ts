@@ -9,6 +9,7 @@ export const useWheelData = () => {
   const colors = useAppStore(state => state.colors);
   const balanceWeightsByWins = useAppStore(state => state.balanceWeightsByWins);
   const balanceWeightsMode = useAppStore(state => state.balanceWeightsMode);
+  const balanceDirection = useAppStore(state => state.balanceDirection);
   const balanceScope = useAppStore(state => state.balanceScope);
   const seasons = useAppStore(state => state.seasons);
   const pitySystemEnabled = useAppStore(state => state.pitySystemEnabled);
@@ -38,11 +39,12 @@ export const useWheelData = () => {
         antiRepetitionCount,
         eliminationMode,
         wheelType,
-        showPitySystemVisually
+        showPitySystemVisually,
+        balanceDirection
       );
     },
     [items, pitySystemEnabled, balanceWeightsByWins,
-        balanceWeightsMode, showPitySystemVisually, eliminationMode, scopedResults, wheelType, ignoreNewItemWeight, newItemWeightMode, antiRepetitionEnabled, antiRepetitionCount],
+        balanceWeightsMode, balanceDirection, showPitySystemVisually, eliminationMode, scopedResults, wheelType, ignoreNewItemWeight, newItemWeightMode, antiRepetitionEnabled, antiRepetitionCount],
   );
 
   const { conicGradient, slices } = useMemo(() => {

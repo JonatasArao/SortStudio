@@ -205,7 +205,8 @@ export const useWheelActions = () => {
         state.antiRepetitionCount,
         state.eliminationMode,
         state.wheelType,
-        true // applyPityAndBalance is always true during actual spin
+        true, // applyPityAndBalance is always true during actual spin
+        state.balanceDirection
       );
     }
 

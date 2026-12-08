@@ -46,11 +46,173 @@ import {
   SimFrame,
   SIM_FPS,
 } from './raceSimulation';
+import { testSphereVisibility } from './raceVisibility';
 
 // Pre-allocated helpers at module scope for Zero-GC in 60fps useFrame loops
 const _fxDummy = new THREE.Object3D();
 const _fxColor = new THREE.Color();
 const WATER_NORMAL_SCALE = new THREE.Vector2(0.27, 0.27);
+
+// Shared module-level car geometry & wheel/smoke caches (eliminates 20x duplicate allocations)
+let _sharedMonopostoGeoms: {
+  spineGeom: THREE.ExtrudeGeometry;
+  noseGeom: THREE.ExtrudeGeometry;
+  sidepodGeom: THREE.ExtrudeGeometry;
+  haloGeom: THREE.TubeGeometry;
+  haloPillarGeom: THREE.TubeGeometry;
+} | null = null;
+
+function getSharedMonopostoGeometries() {
+  if (_sharedMonopostoGeoms) return _sharedMonopostoGeoms;
+
+  const spineShape = new THREE.Shape();
+  spineShape.moveTo(-1.18, 0.08);
+  spineShape.lineTo(0.56, 0.08);
+  spineShape.lineTo(0.56, 0.30);
+  spineShape.lineTo(0.24, 0.32);
+  spineShape.lineTo(-0.02, 0.50);
+  spineShape.lineTo(-0.28, 0.48);
+  spineShape.lineTo(-0.98, 0.44);
+  spineShape.lineTo(-1.18, 0.22);
+  spineShape.closePath();
+
+  const spineGeom = new THREE.ExtrudeGeometry(spineShape, {
+    depth: 0.24,
+    bevelEnabled: true,
+    bevelThickness: 0.032,
+    bevelSize: 0.024,
+    bevelSegments: 2,
+  });
+  spineGeom.translate(0, 0, -0.12);
+  spineGeom.computeVertexNormals();
+
+  const noseShape = new THREE.Shape();
+  noseShape.moveTo(0.50, -0.13);
+  noseShape.lineTo(1.38, -0.052);
+  noseShape.lineTo(1.42, 0);
+  noseShape.lineTo(1.38, 0.052);
+  noseShape.lineTo(0.50, 0.13);
+  noseShape.closePath();
+
+  const noseGeom = new THREE.ExtrudeGeometry(noseShape, {
+    depth: 0.11,
+    bevelEnabled: true,
+    bevelThickness: 0.024,
+    bevelSize: 0.018,
+    bevelSegments: 2,
+  });
+  noseGeom.rotateX(Math.PI / 2);
+  noseGeom.computeVertexNormals();
+
+  const sidepodShape = new THREE.Shape();
+  sidepodShape.moveTo(-0.78, 0.085);
+  sidepodShape.lineTo(0.32, 0.095);
+  sidepodShape.lineTo(0.34, 0.29);
+  sidepodShape.lineTo(-0.18, 0.31);
+  sidepodShape.lineTo(-0.74, 0.17);
+  sidepodShape.closePath();
+
+  const sidepodGeom = new THREE.ExtrudeGeometry(sidepodShape, {
+    depth: 0.21,
+    bevelEnabled: true,
+    bevelThickness: 0.028,
+    bevelSize: 0.022,
+    bevelSegments: 2,
+  });
+  sidepodGeom.translate(0, 0, -0.105);
+  sidepodGeom.computeVertexNormals();
+
+  const haloCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.02, 0.41, -0.155),
+    new THREE.Vector3(0.24, 0.455, -0.105),
+    new THREE.Vector3(0.36, 0.425, 0),
+    new THREE.Vector3(0.24, 0.455, 0.105),
+    new THREE.Vector3(-0.02, 0.41, 0.155),
+  ]);
+  const haloGeom = new THREE.TubeGeometry(haloCurve, 18, 0.021, 8, false);
+
+  const haloPillarCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.45, 0.29, 0),
+    new THREE.Vector3(0.36, 0.425, 0),
+  ]);
+  const haloPillarGeom = new THREE.TubeGeometry(haloPillarCurve, 6, 0.018, 8, false);
+
+  _sharedMonopostoGeoms = { spineGeom, noseGeom, sidepodGeom, haloGeom, haloPillarGeom };
+  return _sharedMonopostoGeoms;
+}
+
+let _sharedStockGeoms: {
+  bodyGeom: THREE.ExtrudeGeometry;
+  flareGeom: THREE.ExtrudeGeometry;
+} | null = null;
+
+function getSharedStockCarGeometries() {
+  if (_sharedStockGeoms) return _sharedStockGeoms;
+
+  const shape = new THREE.Shape();
+  shape.moveTo(-1.22, 0.11);
+  shape.lineTo(1.24, 0.105);
+  shape.lineTo(1.27, 0.26);
+  shape.lineTo(1.06, 0.32);
+  shape.lineTo(0.45, 0.37);
+  shape.lineTo(0.10, 0.62);
+  shape.lineTo(-0.38, 0.62);
+  shape.lineTo(-0.92, 0.43);
+  shape.lineTo(-1.21, 0.40);
+  shape.lineTo(-1.23, 0.22);
+  shape.closePath();
+
+  const bodyGeom = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.92,
+    bevelEnabled: true,
+    bevelThickness: 0.042,
+    bevelSize: 0.036,
+    bevelSegments: 2,
+  });
+  bodyGeom.translate(0, 0, -0.46);
+  bodyGeom.computeVertexNormals();
+
+  const flareShape = new THREE.Shape();
+  flareShape.moveTo(-1.08, 0.14);
+  flareShape.lineTo(1.10, 0.14);
+  flareShape.lineTo(1.02, 0.32);
+  flareShape.lineTo(0.38, 0.37);
+  flareShape.lineTo(-0.98, 0.38);
+  flareShape.closePath();
+
+  const flareGeom = new THREE.ExtrudeGeometry(flareShape, {
+    depth: 0.05,
+    bevelEnabled: true,
+    bevelThickness: 0.02,
+    bevelSize: 0.018,
+    bevelSegments: 2,
+  });
+  flareGeom.translate(0, 0, -0.025);
+  flareGeom.computeVertexNormals();
+
+  _sharedStockGeoms = { bodyGeom, flareGeom };
+  return _sharedStockGeoms;
+}
+
+const _sharedWheelMatsCache = new Map<string, THREE.Material[]>();
+const _sharedDoorTexCache = new Map<string, THREE.CanvasTexture>();
+let _sharedSmokeGeom: THREE.SphereGeometry | null = null;
+let _sharedSmokeMat: THREE.MeshBasicMaterial | null = null;
+
+function getSharedSmokeResources() {
+  if (!_sharedSmokeGeom) {
+    _sharedSmokeGeom = new THREE.SphereGeometry(0.25, 6, 6);
+  }
+  if (!_sharedSmokeMat) {
+    _sharedSmokeMat = new THREE.MeshBasicMaterial({
+      color: '#e2e8f0',
+      transparent: true,
+      opacity: 0.38,
+      depthWrite: false,
+    });
+  }
+  return { geom: _sharedSmokeGeom, mat: _sharedSmokeMat };
+}
 
 /**
  * Generates procedural studio environment reflections without external HDR network fetches.
@@ -128,9 +290,9 @@ export const ProceduralEnvironment = ({
   return (
     <>
       <color attach="background" args={[isDaytona ? '#cce9fc' : '#bae6fd']} />
-      <fogExp2 attach="fog" args={[isDaytona ? '#e0f2fe' : '#cfe8f7', isDaytona ? 0.00072 : 0.00115]} />
+      <fogExp2 attach="fog" args={[isDaytona ? '#e0f2fe' : '#cfe8f7', isDaytona ? 0.00095 : 0.0014]} />
       <mesh scale={[-1, 1, 1]}>
-        <sphereGeometry args={[720, 32, 24]} />
+        <sphereGeometry args={[640, 24, 18]} />
         <meshBasicMaterial map={skyTexture} side={THREE.BackSide} depthWrite={false} fog={false} />
       </mesh>
     </>
@@ -781,6 +943,9 @@ const StartingGridMarkings = ({
   trackStyle?: RaceTrackStyle;
 }) => {
   const usableHalfW = getCircuitConfig(trackStyle).usableHalfWidth;
+  const frontMeshRef = useRef<THREE.InstancedMesh>(null);
+  const sideMeshRef = useRef<THREE.InstancedMesh>(null);
+
   const slots = useMemo(() => {
     return Array.from({ length: total }).map((_, idx) => {
       const startDist = GRID_FIRST_DIST - idx * GRID_STEP_DIST;
@@ -790,34 +955,65 @@ const StartingGridMarkings = ({
     });
   }, [total, trackStyle, usableHalfW]);
 
+  useEffect(() => {
+    if (!frontMeshRef.current || !sideMeshRef.current || slots.length === 0) return;
+    const dummy = new THREE.Object3D();
+    const localOffset = new THREE.Vector3();
+    const euler = new THREE.Euler(0, 0, 0, 'YXZ');
+
+    for (let i = 0; i < slots.length; i++) {
+      const pos = slots[i];
+      euler.set(-pos.bankAngle, pos.angle, pos.pitchAngle, 'YXZ');
+      dummy.rotation.copy(euler);
+
+      // Front Grid Bar
+      localOffset.set(1.0, 0.02, 0).applyEuler(euler);
+      dummy.position.set(pos.x + localOffset.x, pos.y + localOffset.y, pos.z + localOffset.z);
+      dummy.rotateX(-Math.PI / 2);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      frontMeshRef.current.setMatrixAt(i, dummy.matrix);
+
+      // Side Brackets (left & right)
+      for (let s = 0; s < 2; s++) {
+        dummy.rotation.copy(euler);
+        localOffset.set(0.58, 0.02, s === 0 ? 0.74 : -0.74).applyEuler(euler);
+        dummy.position.set(pos.x + localOffset.x, pos.y + localOffset.y, pos.z + localOffset.z);
+        dummy.rotateX(-Math.PI / 2);
+        dummy.updateMatrix();
+        sideMeshRef.current.setMatrixAt(i * 2 + s, dummy.matrix);
+      }
+    }
+
+    frontMeshRef.current.count = slots.length;
+    sideMeshRef.current.count = slots.length * 2;
+    frontMeshRef.current.instanceMatrix.needsUpdate = true;
+    sideMeshRef.current.instanceMatrix.needsUpdate = true;
+    frontMeshRef.current.computeBoundingSphere();
+    sideMeshRef.current.computeBoundingSphere();
+    frontMeshRef.current.matrixAutoUpdate = false;
+    sideMeshRef.current.matrixAutoUpdate = false;
+  }, [slots]);
+
+  if (slots.length === 0) return null;
+
   return (
     <group>
-      {slots.map((pos, idx) => (
-        <group key={idx} position={[pos.x, pos.y + 0.02, pos.z]} rotation={[0, pos.angle, 0]}>
-          <group rotation={[-pos.bankAngle, 0, pos.pitchAngle]}>
-            {/* Grid Box Front Line */}
-            <mesh position={[1.0, 0, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-              <planeGeometry args={[0.2, 1.55]} />
-              <meshStandardMaterial color="#f8fafc" roughness={0.6} polygonOffset polygonOffsetFactor={-2} />
-            </mesh>
-            {/* Side Brackets */}
-            <mesh position={[0.58, 0, 0.74]} rotation={[-Math.PI / 2, 0, 0]}>
-              <planeGeometry args={[0.9, 0.12]} />
-              <meshStandardMaterial color="#f8fafc" roughness={0.6} polygonOffset polygonOffsetFactor={-2} />
-            </mesh>
-            <mesh position={[0.58, 0, -0.74]} rotation={[-Math.PI / 2, 0, 0]}>
-              <planeGeometry args={[0.9, 0.12]} />
-              <meshStandardMaterial color="#f8fafc" roughness={0.6} polygonOffset polygonOffsetFactor={-2} />
-            </mesh>
-          </group>
-        </group>
-      ))}
+      <instancedMesh ref={frontMeshRef} args={[undefined, undefined, slots.length]}>
+        <planeGeometry args={[0.2, 1.55]} />
+        <meshStandardMaterial color="#f8fafc" roughness={0.6} polygonOffset polygonOffsetFactor={-2} />
+      </instancedMesh>
+      <instancedMesh ref={sideMeshRef} args={[undefined, undefined, slots.length * 2]}>
+        <planeGeometry args={[0.9, 0.12]} />
+        <meshStandardMaterial color="#f8fafc" roughness={0.6} polygonOffset polygonOffsetFactor={-2} />
+      </instancedMesh>
     </group>
   );
 };
 
 const TyreSmoke = ({ intensityRef }: { intensityRef: React.MutableRefObject<number> }) => {
-  const groupRef = useRef<THREE.Group>(null);
+  const meshRef = useRef<THREE.InstancedMesh>(null);
+  const { geom, mat } = useMemo(() => getSharedSmokeResources(), []);
   const particles = useMemo(
     () =>
       Array.from({ length: 14 }).map((_, i) => ({
@@ -829,40 +1025,34 @@ const TyreSmoke = ({ intensityRef }: { intensityRef: React.MutableRefObject<numb
   );
 
   useFrame((state) => {
-    if (!groupRef.current) return;
+    const inst = meshRef.current;
+    if (!inst) return;
     const intensity = intensityRef.current;
-    groupRef.current.visible = intensity > 0.04;
-    if (!groupRef.current.visible) return;
+    const shouldShow = intensity > 0.04;
+    inst.visible = shouldShow;
+    if (!shouldShow) return;
 
     const t = state.clock.elapsedTime;
-    groupRef.current.children.forEach((child, i) => {
+    for (let i = 0; i < particles.length; i++) {
       const p = particles[i];
       const age = (t * p.speed + p.seed) % 1.05;
       const prog = age / 1.05;
-      child.position.set(
+      _fxDummy.position.set(
         -0.9 - prog * 2.5,
         0.12 + prog * 0.68,
         p.side * 0.44 + Math.sin(age * 11 + p.seed) * 0.1
       );
-      const s = (0.24 + prog * 1.15) * (0.65 + intensity * 0.55);
-      child.scale.set(s, s, s);
-      const mesh = child as THREE.Mesh;
-      if (mesh.material instanceof THREE.MeshStandardMaterial) {
-        mesh.material.opacity = Math.max(0, (1 - prog) * 0.5 * intensity);
-      }
-    });
+      const fade = prog < 0.2 ? prog * 5 : Math.max(0, 1 - prog);
+      const s = (0.24 + prog * 1.15) * (0.65 + intensity * 0.55) * (0.35 + fade * 0.65);
+      _fxDummy.rotation.set(0, 0, 0);
+      _fxDummy.scale.set(s, s, s);
+      _fxDummy.updateMatrix();
+      inst.setMatrixAt(i, _fxDummy.matrix);
+    }
+    inst.instanceMatrix.needsUpdate = true;
   });
 
-  return (
-    <group ref={groupRef} visible={false}>
-      {particles.map((_, i) => (
-        <mesh key={i}>
-          <sphereGeometry args={[0.25, 7, 7]} />
-          <meshStandardMaterial color="#e2e8f0" transparent opacity={0.4} roughness={1} depthWrite={false} />
-        </mesh>
-      ))}
-    </group>
-  );
+  return <instancedMesh ref={meshRef} args={[geom, mat, particles.length]} visible={false} />;
 };
 
 /**
@@ -905,6 +1095,7 @@ export const TrackEffectsPool = ({
 
   const skidCursorRef = useRef(0);
   const lastSkidTimeRef = useRef(-1);
+  const hadActiveSparksRef = useRef(false);
 
   // Pre-allocated spark particle state arrays (Zero-GC)
   const sparkDataRef = useRef({
@@ -1026,38 +1217,54 @@ export const TrackEffectsPool = ({
       let anySparkVisible = false;
       for (let i = 0; i < SPARK_COUNT; i++) {
         if (sd.active[i]) {
-          sd.age[i] += dt;
-          if (sd.age[i] >= sd.life[i]) {
-            sd.active[i] = 0;
+          anySparkVisible = true;
+          break;
+        }
+      }
+
+      if (anySparkVisible || hadActiveSparksRef.current) {
+        let stillActive = false;
+        let anyColorUpdated = false;
+        for (let i = 0; i < SPARK_COUNT; i++) {
+          if (sd.active[i]) {
+            sd.age[i] += dt;
+            if (sd.age[i] >= sd.life[i]) {
+              sd.active[i] = 0;
+              _fxDummy.scale.set(0, 0, 0);
+              _fxDummy.updateMatrix();
+              sparkMeshRef.current.setMatrixAt(i, _fxDummy.matrix);
+            } else {
+              stillActive = true;
+              anyColorUpdated = true;
+              sd.vy[i] -= 11.5 * dt;
+              sd.px[i] += sd.vx[i] * dt;
+              sd.py[i] = sd.py[i] + sd.vy[i] * dt;
+              sd.pz[i] += sd.vz[i] * dt;
+
+              const lifeFrac = 1 - sd.age[i] / sd.life[i];
+              _fxDummy.position.set(sd.px[i], sd.py[i], sd.pz[i]);
+              _fxDummy.rotation.set(0, sd.yaw[i], 0);
+              _fxDummy.scale.set(0.6 + lifeFrac * 0.9, 0.7 * lifeFrac, 0.7 * lifeFrac);
+              _fxDummy.updateMatrix();
+              sparkMeshRef.current.setMatrixAt(i, _fxDummy.matrix);
+
+              _fxColor.setRGB(1.0, 0.55 + lifeFrac * 0.4, 0.12 * lifeFrac);
+              sparkMeshRef.current.setColorAt(i, _fxColor);
+            }
+          } else if (hadActiveSparksRef.current) {
             _fxDummy.scale.set(0, 0, 0);
             _fxDummy.updateMatrix();
             sparkMeshRef.current.setMatrixAt(i, _fxDummy.matrix);
-          } else {
-            anySparkVisible = true;
-            sd.vy[i] -= 11.5 * dt;
-            sd.px[i] += sd.vx[i] * dt;
-            sd.py[i] = sd.py[i] + sd.vy[i] * dt;
-            sd.pz[i] += sd.vz[i] * dt;
-
-            const lifeFrac = 1 - sd.age[i] / sd.life[i];
-            _fxDummy.position.set(sd.px[i], sd.py[i], sd.pz[i]);
-            _fxDummy.rotation.set(0, sd.yaw[i], 0);
-            _fxDummy.scale.set(0.6 + lifeFrac * 0.9, 0.7 * lifeFrac, 0.7 * lifeFrac);
-            _fxDummy.updateMatrix();
-            sparkMeshRef.current.setMatrixAt(i, _fxDummy.matrix);
-
-            _fxColor.setRGB(1.0, 0.55 + lifeFrac * 0.4, 0.12 * lifeFrac);
-            sparkMeshRef.current.setColorAt(i, _fxColor);
           }
-        } else {
-          _fxDummy.scale.set(0, 0, 0);
-          _fxDummy.updateMatrix();
-          sparkMeshRef.current.setMatrixAt(i, _fxDummy.matrix);
         }
-      }
-      sparkMeshRef.current.instanceMatrix.needsUpdate = true;
-      if (anySparkVisible && sparkMeshRef.current.instanceColor) {
-        sparkMeshRef.current.instanceColor.needsUpdate = true;
+        sparkMeshRef.current.visible = stillActive;
+        sparkMeshRef.current.instanceMatrix.needsUpdate = true;
+        if (anyColorUpdated && sparkMeshRef.current.instanceColor) {
+          sparkMeshRef.current.instanceColor.needsUpdate = true;
+        }
+        hadActiveSparksRef.current = stillActive;
+      } else {
+        sparkMeshRef.current.visible = false;
       }
     }
   });
@@ -1108,113 +1315,29 @@ const MonopostoCarModel = ({
   shadowTex: THREE.Texture;
   aeroTrailRef: React.RefObject<THREE.Group | null>;
 }) => {
-  const geometries = useMemo(() => {
-    // 1. Narrow central monocoque cockpit spine + airbox intake + rear shark fin
-    const spineShape = new THREE.Shape();
-    spineShape.moveTo(-1.18, 0.08);
-    spineShape.lineTo(0.56, 0.08);
-    spineShape.lineTo(0.56, 0.30); // cockpit front cowl
-    spineShape.lineTo(0.24, 0.32); // cockpit rim
-    spineShape.lineTo(-0.02, 0.50); // airbox intake peak
-    spineShape.lineTo(-0.28, 0.48); // engine cover crest
-    spineShape.lineTo(-0.98, 0.44); // dorsal shark fin tip
-    spineShape.lineTo(-1.18, 0.22); // gearbox tail taper
-    spineShape.closePath();
-
-    const spineGeom = new THREE.ExtrudeGeometry(spineShape, {
-      depth: 0.24,
-      bevelEnabled: true,
-      bevelThickness: 0.032,
-      bevelSize: 0.024,
-      bevelSegments: 2,
-    });
-    spineGeom.translate(0, 0, -0.12);
-    spineGeom.computeVertexNormals();
-
-    // 2. Sculpted long tapered nose cone (extruded top-down arrow tapering to needle tip)
-    const noseShape = new THREE.Shape();
-    noseShape.moveTo(0.50, -0.13);
-    noseShape.lineTo(1.38, -0.052);
-    noseShape.lineTo(1.42, 0);
-    noseShape.lineTo(1.38, 0.052);
-    noseShape.lineTo(0.50, 0.13);
-    noseShape.closePath();
-
-    const noseGeom = new THREE.ExtrudeGeometry(noseShape, {
-      depth: 0.11,
-      bevelEnabled: true,
-      bevelThickness: 0.024,
-      bevelSize: 0.018,
-      bevelSegments: 2,
-    });
-    noseGeom.rotateX(Math.PI / 2);
-    noseGeom.computeVertexNormals();
-
-    // 3. Undercut tapered sidepod profile (extruded vertical -> coke-bottle waist)
-    const sidepodShape = new THREE.Shape();
-    sidepodShape.moveTo(-0.78, 0.085);
-    sidepodShape.lineTo(0.32, 0.095);
-    sidepodShape.lineTo(0.34, 0.29);
-    sidepodShape.lineTo(-0.18, 0.31);
-    sidepodShape.lineTo(-0.74, 0.17);
-    sidepodShape.closePath();
-
-    const sidepodGeom = new THREE.ExtrudeGeometry(sidepodShape, {
-      depth: 0.21,
-      bevelEnabled: true,
-      bevelThickness: 0.028,
-      bevelSize: 0.022,
-      bevelSegments: 2,
-    });
-    sidepodGeom.translate(0, 0, -0.105);
-    sidepodGeom.computeVertexNormals();
-
-    // 4. Curved Titanium Halo safety hoop
-    const haloCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-0.02, 0.41, -0.155),
-      new THREE.Vector3(0.24, 0.455, -0.105),
-      new THREE.Vector3(0.36, 0.425, 0),
-      new THREE.Vector3(0.24, 0.455, 0.105),
-      new THREE.Vector3(-0.02, 0.41, 0.155),
-    ]);
-    const haloGeom = new THREE.TubeGeometry(haloCurve, 18, 0.021, 8, false);
-
-    // Halo forward central pillar
-    const haloPillarCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0.45, 0.29, 0),
-      new THREE.Vector3(0.36, 0.425, 0),
-    ]);
-    const haloPillarGeom = new THREE.TubeGeometry(haloPillarCurve, 6, 0.018, 8, false);
-
-    return { spineGeom, noseGeom, sidepodGeom, haloGeom, haloPillarGeom };
-  }, []);
+  const geometries = useMemo(() => getSharedMonopostoGeometries(), []);
 
   const wheelMaterials = useMemo(() => {
     const compoundHex = index % 3 === 0 ? '#ef4444' : index % 3 === 1 ? '#facc15' : '#f8fafc';
-    const sidewallTex = createRacingWheelTexture(compoundHex, 10, false);
-    const treadMat = new THREE.MeshStandardMaterial({
-      color: '#12151b',
-      roughness: 0.88,
-      metalness: 0.05,
-    });
-    const capMat = new THREE.MeshStandardMaterial({
-      map: sidewallTex,
-      roughness: 0.45,
-      metalness: 0.35,
-    });
-    return {
-      tex: sidewallTex,
-      mats: [treadMat, capMat, capMat] as THREE.Material[],
-    };
+    const cacheKey = `f1:${compoundHex}`;
+    let mats = _sharedWheelMatsCache.get(cacheKey);
+    if (!mats) {
+      const sidewallTex = createRacingWheelTexture(compoundHex, 10, false);
+      const treadMat = new THREE.MeshStandardMaterial({
+        color: '#12151b',
+        roughness: 0.88,
+        metalness: 0.05,
+      });
+      const capMat = new THREE.MeshStandardMaterial({
+        map: sidewallTex,
+        roughness: 0.45,
+        metalness: 0.35,
+      });
+      mats = [treadMat, capMat, capMat];
+      _sharedWheelMatsCache.set(cacheKey, mats);
+    }
+    return { mats };
   }, [index]);
-
-  useEffect(() => {
-    return () => {
-      Object.values(geometries).forEach((g) => g.dispose());
-      wheelMaterials.tex.dispose();
-      wheelMaterials.mats.forEach((m) => m.dispose());
-    };
-  }, [geometries, wheelMaterials]);
 
   return (
     <group>
@@ -1302,8 +1425,8 @@ const MonopostoCarModel = ({
         <boxGeometry args={[0.44, 0.06, 0.23]} />
         <meshStandardMaterial color="#07090f" roughness={0.9} />
       </mesh>
-      <mesh position={[0.08, 0.355, 0]} castShadow>
-        <sphereGeometry args={[0.108, 16, 16]} />
+      <mesh position={[0.08, 0.355, 0]}>
+        <sphereGeometry args={[0.108, 12, 12]} />
         <meshPhysicalMaterial color="#f8fafc" metalness={0.35} roughness={0.16} clearcoat={1.0} />
       </mesh>
       <mesh position={[0.14, 0.365, 0]}>
@@ -1312,10 +1435,10 @@ const MonopostoCarModel = ({
       </mesh>
 
       {/* Titanium 3-Point Halo Structure */}
-      <mesh geometry={geometries.haloGeom} castShadow>
+      <mesh geometry={geometries.haloGeom}>
         <meshStandardMaterial color="#1e293b" metalness={0.82} roughness={0.26} />
       </mesh>
-      <mesh geometry={geometries.haloPillarGeom} castShadow>
+      <mesh geometry={geometries.haloPillarGeom}>
         <meshStandardMaterial color="#1e293b" metalness={0.82} roughness={0.26} />
       </mesh>
 
@@ -1487,82 +1610,45 @@ const StockCarModel = ({
   shadowTex: THREE.Texture;
   aeroTrailRef: React.RefObject<THREE.Group | null>;
 }) => {
-  const geometries = useMemo(() => {
-    // 1. Sleek low-slung fastback Stock Car body silhouette
-    const shape = new THREE.Shape();
-    shape.moveTo(-1.22, 0.11);
-    shape.lineTo(1.24, 0.105);
-    shape.lineTo(1.27, 0.26); // aggressive nose fascia
-    shape.lineTo(1.06, 0.32); // low nose crest
-    shape.lineTo(0.45, 0.37); // cowl base
-    shape.lineTo(0.10, 0.62); // raked aero windshield
-    shape.lineTo(-0.38, 0.62); // low roof crown
-    shape.lineTo(-0.92, 0.43); // fastback rear glass
-    shape.lineTo(-1.21, 0.40); // trunk decklid
-    shape.lineTo(-1.23, 0.22); // rear bumper apron
-    shape.closePath();
-
-    const bodyGeom = new THREE.ExtrudeGeometry(shape, {
-      depth: 0.92,
-      bevelEnabled: true,
-      bevelThickness: 0.042,
-      bevelSize: 0.036,
-      bevelSegments: 2,
-    });
-    bodyGeom.translate(0, 0, -0.46);
-    bodyGeom.computeVertexNormals();
-
-    // 2. Sculpted side fender flare profile framing the wheel arches
-    const flareShape = new THREE.Shape();
-    flareShape.moveTo(-1.08, 0.14);
-    flareShape.lineTo(1.10, 0.14);
-    flareShape.lineTo(1.02, 0.32);
-    flareShape.lineTo(0.38, 0.37);
-    flareShape.lineTo(-0.98, 0.38);
-    flareShape.closePath();
-
-    const flareGeom = new THREE.ExtrudeGeometry(flareShape, {
-      depth: 0.05,
-      bevelEnabled: true,
-      bevelThickness: 0.02,
-      bevelSize: 0.018,
-      bevelSegments: 2,
-    });
-    flareGeom.translate(0, 0, -0.025);
-    flareGeom.computeVertexNormals();
-
-    return { bodyGeom, flareGeom };
-  }, []);
+  const geometries = useMemo(() => getSharedStockCarGeometries(), []);
 
   const stockTextures = useMemo(() => {
-    const wheelTex = createRacingWheelTexture('#facc15', 6, true);
-    const doorTex = createDoorNumberTexture(index, color);
-    const treadMat = new THREE.MeshStandardMaterial({
-      color: '#12151b',
-      roughness: 0.86,
-      metalness: 0.06,
-    });
-    const capMat = new THREE.MeshStandardMaterial({
-      map: wheelTex,
-      roughness: 0.42,
-      metalness: 0.4,
-    });
+    let wheelMats = _sharedWheelMatsCache.get('stock');
+    if (!wheelMats) {
+      const wheelTex = createRacingWheelTexture('#facc15', 6, true);
+      const treadMat = new THREE.MeshStandardMaterial({
+        color: '#12151b',
+        roughness: 0.86,
+        metalness: 0.06,
+      });
+      const capMat = new THREE.MeshStandardMaterial({
+        map: wheelTex,
+        roughness: 0.42,
+        metalness: 0.4,
+      });
+      wheelMats = [treadMat, capMat, capMat];
+      _sharedWheelMatsCache.set('stock', wheelMats);
+    }
+
+    const doorKey = `${index % 99}:${color.toLowerCase()}`;
+    let doorTex = _sharedDoorTexCache.get(doorKey);
+    if (!doorTex) {
+      doorTex = createDoorNumberTexture(index, color);
+      if (_sharedDoorTexCache.size > 64) {
+        const firstKey = _sharedDoorTexCache.keys().next().value;
+        if (firstKey) {
+          _sharedDoorTexCache.get(firstKey)?.dispose();
+          _sharedDoorTexCache.delete(firstKey);
+        }
+      }
+      _sharedDoorTexCache.set(doorKey, doorTex);
+    }
+
     return {
-      wheelTex,
       doorTex,
-      wheelMats: [treadMat, capMat, capMat] as THREE.Material[],
+      wheelMats,
     };
   }, [index, color]);
-
-  useEffect(() => {
-    return () => {
-      geometries.bodyGeom.dispose();
-      geometries.flareGeom.dispose();
-      stockTextures.wheelTex.dispose();
-      stockTextures.doorTex.dispose();
-      stockTextures.wheelMats.forEach((m) => m.dispose());
-    };
-  }, [geometries, stockTextures]);
 
   return (
     <group>
@@ -1812,6 +1898,8 @@ export const GrandPrixRacer = ({
 }) => {
   const isDaytona = trackStyle === 'daytona';
   const groupRef = useRef<THREE.Group>(null);
+  const visualRootRef = useRef<THREE.Group>(null);
+  const labelGroupRef = useRef<THREE.Group>(null);
   const bankPitchRef = useRef<THREE.Group>(null);
   const chassisTiltRef = useRef<THREE.Group>(null);
   const drsFlapRef = useRef<THREE.Group>(null);
@@ -1944,92 +2032,112 @@ export const GrandPrixRacer = ({
         const trackPose = getCircuitPosition(dist, lane * usableHalfWidth, trackStyle);
         const worldHeading = trackPose.angle + yawAngle;
 
-        groupRef.current.position.set(trackPose.x, trackPose.y + 0.012, trackPose.z);
-        groupRef.current.rotation.set(0, worldHeading, 0);
-        bankPitchRef.current.rotation.set(-trackPose.bankAngle, 0, trackPose.pitchAngle);
-
-        // Physically grounded suspension dynamics:
-        const targetPitch = Math.max(-0.075, Math.min(0.065, longAccel * 0.062));
-        const targetRoll = Math.max(-0.095, Math.min(0.095, latAccel * (isDaytona ? 0.055 : 0.072)));
-        const kerbBump = onKerb ? Math.sin(elapsed * 58 + index * 2.1) * 0.018 + 0.015 : 0;
-
-        chassisTiltRef.current.rotation.z = THREE.MathUtils.damp(
-          chassisTiltRef.current.rotation.z,
-          targetPitch,
-          11,
-          effectiveDt
+        const { inView, distSq } = testSphereVisibility(
+          trackPose.x,
+          trackPose.y + 0.65,
+          trackPose.z,
+          5.5,
+          440 * 440
         );
-        chassisTiltRef.current.rotation.x = THREE.MathUtils.damp(
-          chassisTiltRef.current.rotation.x,
-          targetRoll,
-          10,
-          effectiveDt
-        );
-        chassisTiltRef.current.position.y = THREE.MathUtils.damp(
-          chassisTiltRef.current.position.y,
-          kerbBump,
-          18,
-          effectiveDt
-        );
-        chassisTiltRef.current.rotation.y =
-          elapsed < 1.1 ? Math.sin(elapsed * 26 + index * 2.4) * 0.016 * (1 - elapsed / 1.1) : 0;
 
-        // Wheel angular velocity & front steering angle scaled by simulation delta
-        const isGlbWheels = wheelRefs.current[0]?.userData.spinAxis === 'x';
-        const wheelRad = isGlbWheels ? 0.3 : isDaytona ? 0.21 : 0.19;
-        raceData.current.wheelSpin -= (speed / (wheelRad * CAR_VISUAL_SCALE)) * simDelta;
-        for (let w = 0; w < 4; w++) {
-          const wm = wheelRefs.current[w];
-          if (wm) {
-            if (wm.userData.spinAxis === 'x') {
-              wm.rotation.x = -raceData.current.wheelSpin;
-            } else {
-              wm.rotation.y = raceData.current.wheelSpin;
+        if (visualRootRef.current) {
+          visualRootRef.current.visible = inView;
+        }
+        if (labelGroupRef.current) {
+          labelGroupRef.current.visible = inView && distSq < 155 * 155;
+        }
+
+        if (inView) {
+          groupRef.current.position.set(trackPose.x, trackPose.y + 0.012, trackPose.z);
+          groupRef.current.rotation.set(0, worldHeading, 0);
+          bankPitchRef.current.rotation.set(-trackPose.bankAngle, 0, trackPose.pitchAngle);
+
+          // Physically grounded suspension dynamics:
+          const targetPitch = Math.max(-0.075, Math.min(0.065, longAccel * 0.062));
+          const targetRoll = Math.max(-0.095, Math.min(0.095, latAccel * (isDaytona ? 0.055 : 0.072)));
+          const kerbBump = onKerb ? Math.sin(elapsed * 58 + index * 2.1) * 0.018 + 0.015 : 0;
+
+          chassisTiltRef.current.rotation.z = THREE.MathUtils.damp(
+            chassisTiltRef.current.rotation.z,
+            targetPitch,
+            11,
+            effectiveDt
+          );
+          chassisTiltRef.current.rotation.x = THREE.MathUtils.damp(
+            chassisTiltRef.current.rotation.x,
+            targetRoll,
+            10,
+            effectiveDt
+          );
+          chassisTiltRef.current.position.y = THREE.MathUtils.damp(
+            chassisTiltRef.current.position.y,
+            kerbBump,
+            18,
+            effectiveDt
+          );
+          chassisTiltRef.current.rotation.y =
+            elapsed < 1.1 ? Math.sin(elapsed * 26 + index * 2.4) * 0.016 * (1 - elapsed / 1.1) : 0;
+
+          // Wheel angular velocity & front steering angle scaled by simulation delta
+          const isGlbWheels = wheelRefs.current[0]?.userData.spinAxis === 'x';
+          const wheelRad = isGlbWheels ? 0.3 : isDaytona ? 0.21 : 0.19;
+          raceData.current.wheelSpin -= (speed / (wheelRad * CAR_VISUAL_SCALE)) * simDelta;
+          for (let w = 0; w < 4; w++) {
+            const wm = wheelRefs.current[w];
+            if (wm) {
+              if (wm.userData.spinAxis === 'x') {
+                wm.rotation.x = -raceData.current.wheelSpin;
+              } else {
+                wm.rotation.y = raceData.current.wheelSpin;
+              }
             }
           }
-        }
-        if (frontLeftSteerRef.current) {
-          frontLeftSteerRef.current.rotation.y = THREE.MathUtils.damp(
-            frontLeftSteerRef.current.rotation.y,
-            steerAngle,
-            16,
-            effectiveDt
-          );
-        }
-        if (frontRightSteerRef.current) {
-          frontRightSteerRef.current.rotation.y = THREE.MathUtils.damp(
-            frontRightSteerRef.current.rotation.y,
-            steerAngle,
-            16,
-            effectiveDt
-          );
-        }
+          if (frontLeftSteerRef.current) {
+            frontLeftSteerRef.current.rotation.y = THREE.MathUtils.damp(
+              frontLeftSteerRef.current.rotation.y,
+              steerAngle,
+              16,
+              effectiveDt
+            );
+          }
+          if (frontRightSteerRef.current) {
+            frontRightSteerRef.current.rotation.y = THREE.MathUtils.damp(
+              frontRightSteerRef.current.rotation.y,
+              steerAngle,
+              16,
+              effectiveDt
+            );
+          }
 
-        // DRS flap articulation (F1 only)
-        if (drsFlapRef.current) {
-          const targetDrsRot = drsActive ? 0.5 : 0;
-          drsFlapRef.current.rotation.z = THREE.MathUtils.damp(
-            drsFlapRef.current.rotation.z,
-            targetDrsRot,
-            15,
-            effectiveDt
-          );
-        }
+          // DRS flap articulation (F1 only)
+          if (drsFlapRef.current) {
+            const targetDrsRot = drsActive ? 0.5 : 0;
+            drsFlapRef.current.rotation.z = THREE.MathUtils.damp(
+              drsFlapRef.current.rotation.z,
+              targetDrsRot,
+              15,
+              effectiveDt
+            );
+          }
 
-        // Brake / ERS rain light
-        if (rainLightRef.current) {
-          const ersBlink = !isDaytona && inSlipstream && !braking ? (Math.sin(elapsed * 24) > 0 ? 2.2 : 0.35) : 0.4;
-          rainLightRef.current.emissiveIntensity = braking
-            ? 1.5 + brakeIntensity * 5.2
-            : ersBlink;
-        }
+          // Brake / ERS rain light
+          if (rainLightRef.current) {
+            const ersBlink = !isDaytona && inSlipstream && !braking ? (Math.sin(elapsed * 24) > 0 ? 2.2 : 0.35) : 0.4;
+            rainLightRef.current.emissiveIntensity = braking
+              ? 1.5 + brakeIntensity * 5.2
+              : ersBlink;
+          }
 
-        // Slipstream / DRS aero ribbons
-        if (aeroTrailRef.current) {
-          aeroTrailRef.current.visible = drsActive || (inSlipstream && displayKmh > (isDaytona ? 255 : 210));
-        }
+          // Slipstream / DRS aero ribbons
+          if (aeroTrailRef.current) {
+            aeroTrailRef.current.visible = drsActive || (inSlipstream && displayKmh > (isDaytona ? 255 : 210));
+          }
 
-        smokeIntensityRef.current = timeScaleRef.current === 0 ? 0 : tireSmoke;
+          smokeIntensityRef.current = timeScaleRef.current === 0 || distSq > 190 * 190 ? 0 : tireSmoke;
+        } else {
+          smokeIntensityRef.current = 0;
+          if (aeroTrailRef.current) aeroTrailRef.current.visible = false;
+        }
 
         const liveTelemetry: LiveRacerTelemetry = {
           id: item.id,
@@ -2068,14 +2176,28 @@ export const GrandPrixRacer = ({
       } else {
         // Pre-start grid lineup
         raceData.current.prevSimTime = 0;
-        groupRef.current.position.set(gridPose.x, gridPose.y + 0.012, gridPose.z);
-        groupRef.current.rotation.set(0, gridPose.angle, 0);
-        bankPitchRef.current.rotation.set(-gridPose.bankAngle, 0, gridPose.pitchAngle);
-        chassisTiltRef.current.rotation.set(0, 0, 0);
-        chassisTiltRef.current.position.y = 0;
-        if (drsFlapRef.current) drsFlapRef.current.rotation.z = 0;
-        if (aeroTrailRef.current) aeroTrailRef.current.visible = false;
-        smokeIntensityRef.current = startPhase === 'lights_hold' ? 0.18 : 0;
+        const { inView, distSq } = testSphereVisibility(
+          gridPose.x,
+          gridPose.y + 0.65,
+          gridPose.z,
+          5.5,
+          440 * 440
+        );
+        if (visualRootRef.current) visualRootRef.current.visible = inView;
+        if (labelGroupRef.current) labelGroupRef.current.visible = inView && distSq < 155 * 155;
+
+        if (inView) {
+          groupRef.current.position.set(gridPose.x, gridPose.y + 0.012, gridPose.z);
+          groupRef.current.rotation.set(0, gridPose.angle, 0);
+          bankPitchRef.current.rotation.set(-gridPose.bankAngle, 0, gridPose.pitchAngle);
+          chassisTiltRef.current.rotation.set(0, 0, 0);
+          chassisTiltRef.current.position.y = 0;
+          if (drsFlapRef.current) drsFlapRef.current.rotation.z = 0;
+          if (aeroTrailRef.current) aeroTrailRef.current.visible = false;
+          smokeIntensityRef.current = startPhase === 'lights_hold' ? 0.18 : 0;
+        } else {
+          smokeIntensityRef.current = 0;
+        }
 
         const gridTelemetry: LiveRacerTelemetry = {
           id: item.id,
@@ -2123,6 +2245,8 @@ export const GrandPrixRacer = ({
         const celebElapsed = elapsedClock - raceData.current.celebrateStartTime;
 
         if (isWinner) {
+          if (visualRootRef.current) visualRootRef.current.visible = true;
+          if (labelGroupRef.current) labelGroupRef.current.visible = true;
           // Real circular donuts on the Main Straight / Tri-Oval Infield with oversteer drift angle & counter-steer
           const radius = 4.4;
           const phi = celebElapsed * 2.65;
@@ -2226,6 +2350,16 @@ export const GrandPrixRacer = ({
           }, item.id);
         } else {
           // Non-winners smoothly pull off into staggered parc ferme formation
+          const { inView, distSq } = testSphereVisibility(
+            parcFermePose.x,
+            parcFermePose.y + 0.65,
+            parcFermePose.z,
+            5.5,
+            440 * 440
+          );
+          if (visualRootRef.current) visualRootRef.current.visible = inView;
+          if (labelGroupRef.current) labelGroupRef.current.visible = inView && distSq < 155 * 155;
+
           groupRef.current.position.x = THREE.MathUtils.damp(
             groupRef.current.position.x,
             parcFermePose.x,
@@ -2277,6 +2411,15 @@ export const GrandPrixRacer = ({
         }
       } else {
         raceData.current.celebrateStartTime = 0;
+        const { inView, distSq } = testSphereVisibility(
+          gridPose.x,
+          gridPose.y + 0.65,
+          gridPose.z,
+          5.5,
+          440 * 440
+        );
+        if (visualRootRef.current) visualRootRef.current.visible = inView;
+        if (labelGroupRef.current) labelGroupRef.current.visible = inView && distSq < 155 * 155;
         groupRef.current.position.set(gridPose.x, gridPose.y + 0.012, gridPose.z);
         groupRef.current.rotation.set(0, gridPose.angle, 0);
         bankPitchRef.current.rotation.set(-gridPose.bankAngle, 0, gridPose.pitchAngle);
@@ -2294,48 +2437,52 @@ export const GrandPrixRacer = ({
 
   return (
     <group ref={groupRef} position={[gridPose.x, gridPose.y + 0.012, gridPose.z]}>
-      <group ref={bankPitchRef} rotation={[-gridPose.bankAngle, 0, gridPose.pitchAngle]}>
-        <group ref={chassisTiltRef} scale={[CAR_VISUAL_SCALE, CAR_VISUAL_SCALE, CAR_VISUAL_SCALE]}>
-          {isDaytona ? (
-            <StockCarModel
-              color={color}
-              index={index}
-              rainLightRef={rainLightRef}
-              wheelRefs={wheelRefs}
-              frontLeftSteerRef={frontLeftSteerRef}
-              frontRightSteerRef={frontRightSteerRef}
-              shadowTex={shadowTex}
-              aeroTrailRef={aeroTrailRef}
-            />
-          ) : (
-            <MonopostoCarModel
-              color={color}
-              index={index}
-              drsFlapRef={drsFlapRef}
-              rainLightRef={rainLightRef}
-              wheelRefs={wheelRefs}
-              frontLeftSteerRef={frontLeftSteerRef}
-              frontRightSteerRef={frontRightSteerRef}
-              shadowTex={shadowTex}
-              aeroTrailRef={aeroTrailRef}
-            />
-          )}
-          <TyreSmoke intensityRef={smokeIntensityRef} />
-        </group>
+      <group ref={visualRootRef}>
+        <group ref={bankPitchRef} rotation={[-gridPose.bankAngle, 0, gridPose.pitchAngle]}>
+          <group ref={chassisTiltRef} scale={[CAR_VISUAL_SCALE, CAR_VISUAL_SCALE, CAR_VISUAL_SCALE]}>
+            {isDaytona ? (
+              <StockCarModel
+                color={color}
+                index={index}
+                rainLightRef={rainLightRef}
+                wheelRefs={wheelRefs}
+                frontLeftSteerRef={frontLeftSteerRef}
+                frontRightSteerRef={frontRightSteerRef}
+                shadowTex={shadowTex}
+                aeroTrailRef={aeroTrailRef}
+              />
+            ) : (
+              <MonopostoCarModel
+                color={color}
+                index={index}
+                drsFlapRef={drsFlapRef}
+                rainLightRef={rainLightRef}
+                wheelRefs={wheelRefs}
+                frontLeftSteerRef={frontLeftSteerRef}
+                frontRightSteerRef={frontRightSteerRef}
+                shadowTex={shadowTex}
+                aeroTrailRef={aeroTrailRef}
+              />
+            )}
+            <TyreSmoke intensityRef={smokeIntensityRef} />
+          </group>
 
-        <Billboard position={[0, isDaytona ? 1.82 : 1.66, 0]}>
-          <Text
-            fontSize={labelFontSize}
-            color="#f8fafc"
-            anchorX="center"
-            anchorY="middle"
-            outlineWidth={0.075}
-            outlineColor="#020617"
-            fontWeight={700}
-          >
-            {item.text}
-          </Text>
-        </Billboard>
+          <group ref={labelGroupRef}>
+            <Billboard position={[0, isDaytona ? 1.82 : 1.66, 0]}>
+              <Text
+                fontSize={labelFontSize}
+                color="#f8fafc"
+                anchorX="center"
+                anchorY="middle"
+                outlineWidth={0.075}
+                outlineColor="#020617"
+                fontWeight={700}
+              >
+                {item.text}
+              </Text>
+            </Billboard>
+          </group>
+        </group>
       </group>
     </group>
   );
@@ -2687,11 +2834,11 @@ const InterlagosCircuitScenery = ({
         </mesh>
       ))}
 
-      {/* Continuous Clearance-Verified 3D Safety Barriers */}
-      <mesh geometry={geometries.outerBarrier} castShadow receiveShadow>
+      {/* Continuous Clearance-Verified 3D Safety Barriers (receive shadows only to keep shadow pass focused on cars & main structures) */}
+      <mesh geometry={geometries.outerBarrier} receiveShadow>
         <meshStandardMaterial color="#cbd5e1" roughness={0.52} metalness={0.35} />
       </mesh>
-      <mesh geometry={geometries.innerBarrier} castShadow receiveShadow>
+      <mesh geometry={geometries.innerBarrier} receiveShadow>
         <meshStandardMaterial color="#94a3b8" roughness={0.58} metalness={0.28} />
       </mesh>
 
@@ -2807,11 +2954,11 @@ const InterlagosCircuitScenery = ({
         <Suspense
           fallback={
             <group>
-              <instancedMesh ref={trunkMeshRef} args={[undefined, undefined, treeCount]} castShadow receiveShadow>
+              <instancedMesh ref={trunkMeshRef} args={[undefined, undefined, treeCount]}>
                 <cylinderGeometry args={[0.22, 0.38, 2.6, 7]} />
                 <meshStandardMaterial color="#452719" roughness={0.95} />
               </instancedMesh>
-              <instancedMesh ref={crownMeshRef} args={[undefined, undefined, treeCount]} castShadow receiveShadow>
+              <instancedMesh ref={crownMeshRef} args={[undefined, undefined, treeCount]}>
                 <coneGeometry args={[2.2, 4.9, 7]} />
                 <meshStandardMaterial color="#166534" roughness={0.88} />
               </instancedMesh>
@@ -3017,7 +3164,7 @@ const DaytonaCircuitScenery = ({
       </mesh>
 
       {/* Outer SAFER Barrier Wall, Red/White Cap & Semi-Transparent Catch Fence */}
-      <mesh geometry={geometries.outerBarrier} castShadow receiveShadow>
+      <mesh geometry={geometries.outerBarrier} receiveShadow>
         <meshStandardMaterial color="#e2e8f0" roughness={0.5} metalness={0.25} />
       </mesh>
       <mesh geometry={geometries.outerRail}>
@@ -3095,11 +3242,11 @@ const DaytonaCircuitScenery = ({
         <Suspense
           fallback={
             <group>
-              <instancedMesh ref={trunkMeshRef} args={[undefined, undefined, treeCount]} castShadow receiveShadow>
+              <instancedMesh ref={trunkMeshRef} args={[undefined, undefined, treeCount]}>
                 <cylinderGeometry args={[0.18, 0.34, 3.6, 7]} />
                 <meshStandardMaterial color="#5c4033" roughness={0.95} />
               </instancedMesh>
-              <instancedMesh ref={crownMeshRef} args={[undefined, undefined, treeCount]} castShadow receiveShadow>
+              <instancedMesh ref={crownMeshRef} args={[undefined, undefined, treeCount]}>
                 <coneGeometry args={[2.5, 3.8, 7]} />
                 <meshStandardMaterial color="#15803d" roughness={0.85} />
               </instancedMesh>

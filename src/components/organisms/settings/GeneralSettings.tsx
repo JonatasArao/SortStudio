@@ -83,6 +83,8 @@ export const GeneralSettings = () => {
   const balanceWeightsMode = useAppStore(s => s.balanceWeightsMode);
   const setBalanceWeightsMode = useAppStore(s => s.setBalanceWeightsMode);
   const setBalanceWeightsByWins = useAppStore(s => s.setBalanceWeightsByWins);
+  const balanceDirection = useAppStore(s => s.balanceDirection);
+  const setBalanceDirection = useAppStore(s => s.setBalanceDirection);
   const pitySystemEnabled = useAppStore(s => s.pitySystemEnabled);
   const setPitySystemEnabled = useAppStore(s => s.setPitySystemEnabled);
   const ignoreNewItemWeight = useAppStore(s => s.ignoreNewItemWeight);
@@ -434,14 +436,92 @@ export const GeneralSettings = () => {
         )}
 
         <div className="pt-4 border-t border-[var(--studio-border)] space-y-4">
-          <div className="flex flex-col gap-3">
+          <div className="space-y-2.5">
+            <div>
+              <label className="text-sm font-medium text-[var(--studio-text)] flex items-center gap-2">
+                <Scale size={15} className="text-[var(--studio-accent-fg)]" />
+                <span>{t('settings.general.balanceDirection', 'Direção do Balanceamento')}</span>
+              </label>
+              <p className="text-xs text-[var(--studio-text-muted)] mt-1">
+                {t('settings.general.balanceDirectionDesc', 'Escolha se o balanceamento equilibra o sorteio ajudando quem perde ou potencializa quem vence mais.')}
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[
+                {
+                  id: 'favor_losers' as const,
+                  title: t('settings.general.balanceDirectionFavorLosers', 'Equilibrar (Favorecer quem perde)'),
+                  desc: t('settings.general.balanceDirectionFavorLosersDesc', 'Reduz chances por vitórias e acumula peso a cada derrota.'),
+                  icon: Scale,
+                  activeClass: 'border-emerald-500/60 bg-emerald-500/10 ring-1 ring-emerald-500/40',
+                  iconClass: 'text-emerald-600 dark:text-emerald-400',
+                  dotBorderClass: 'border-emerald-500 bg-emerald-500/20',
+                  dotFillClass: 'bg-emerald-500 dark:bg-emerald-400',
+                },
+                {
+                  id: 'favor_winners' as const,
+                  title: t('settings.general.balanceDirectionFavorWinners', 'Embalo (Favorecer quem vence mais)'),
+                  desc: t('settings.general.balanceDirectionFavorWinnersDesc', 'Inverte as regras: aumenta chances e acumula bônus para quem mais vence.'),
+                  icon: Crown,
+                  activeClass: 'border-amber-500/60 bg-amber-500/10 ring-1 ring-amber-500/40',
+                  iconClass: 'text-amber-600 dark:text-amber-400',
+                  dotBorderClass: 'border-amber-500 bg-amber-500/20',
+                  dotFillClass: 'bg-amber-500 dark:bg-amber-400',
+                },
+              ].map((option) => {
+                const Icon = option.icon;
+                const isSelected = balanceDirection === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    onClick={() => setBalanceDirection(option.id)}
+                    className={`p-3.5 rounded-xl border text-left transition-colors flex flex-col gap-1.5 cursor-pointer ${
+                      isSelected
+                        ? option.activeClass
+                        : 'border-[var(--studio-border)] bg-[var(--studio-input)] hover:border-[var(--studio-border-strong)]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-[var(--studio-text)] flex items-center gap-2">
+                        <Icon size={15} className={isSelected ? option.iconClass : 'text-[var(--studio-text-muted)]'} />
+                        <span>{option.title}</span>
+                      </span>
+                      <div
+                        className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                          isSelected ? option.dotBorderClass : 'border-[var(--studio-border-strong)]'
+                        }`}
+                      >
+                        {isSelected && <div className={`w-2 h-2 rounded-full ${option.dotFillClass}`} />}
+                      </div>
+                    </div>
+                    <p className="text-xs text-[var(--studio-text-muted)] leading-relaxed">{option.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-3 pt-3 border-t border-[var(--studio-border)]">
             <div className="flex items-center justify-between gap-4">
               <div className="flex-1">
                 <label className="text-sm font-medium text-[var(--studio-text)] flex items-center gap-2">
-                  <TrendingDown size={15} className="text-amber-600 dark:text-amber-400" />
-                  <span>{t('settings.general.reduceByWins')}</span>
+                  {balanceDirection === 'favor_winners' ? (
+                    <TrendingUp size={15} className="text-amber-600 dark:text-amber-400" />
+                  ) : (
+                    <TrendingDown size={15} className="text-amber-600 dark:text-amber-400" />
+                  )}
+                  <span>
+                    {balanceDirection === 'favor_winners'
+                      ? t('settings.general.boostByWins', 'Aumento por Vitórias')
+                      : t('settings.general.reduceByWins')}
+                  </span>
                 </label>
-                <p className="text-xs text-[var(--studio-text-muted)] mt-1">{t('settings.general.reduceByWinsDesc')}</p>
+                <p className="text-xs text-[var(--studio-text-muted)] mt-1">
+                  {balanceDirection === 'favor_winners'
+                    ? t('settings.general.boostByWinsDesc', 'Aumenta a chance de quem já foi sorteado mais vezes.')
+                    : t('settings.general.reduceByWinsDesc')}
+                </p>
               </div>
               <Toggle enabled={balanceWeightsByWins} onChange={setBalanceWeightsByWins} />
             </div>
@@ -452,22 +532,30 @@ export const GeneralSettings = () => {
                   {
                     id: 'linear',
                     label: t('settings.general.balanceWeightsModeLinear', 'Suave (Linear)'),
-                    desc: t('settings.general.balanceWeightsModeLinearDesc', 'chances = peso / (vitórias + 1)'),
+                    desc: balanceDirection === 'favor_winners'
+                      ? t('settings.general.balanceWeightsModeLinearBoostDesc', 'chances = peso × (vitórias + 1)')
+                      : t('settings.general.balanceWeightsModeLinearDesc', 'chances = peso / (vitórias + 1)'),
                   },
                   {
                     id: 'quadratic',
                     label: t('settings.general.balanceWeightsModeQuadratic', 'Moderado (Quadrático)'),
-                    desc: t('settings.general.balanceWeightsModeQuadraticDesc', 'chances = peso / (vitórias + 1)²'),
+                    desc: balanceDirection === 'favor_winners'
+                      ? t('settings.general.balanceWeightsModeQuadraticBoostDesc', 'chances = peso × (vitórias + 1)²')
+                      : t('settings.general.balanceWeightsModeQuadraticDesc', 'chances = peso / (vitórias + 1)²'),
                   },
                   {
                     id: 'cubic',
                     label: t('settings.general.balanceWeightsModeCubic', 'Agressivo (Cúbico)'),
-                    desc: t('settings.general.balanceWeightsModeCubicDesc', 'chances = peso / (vitórias + 1)³'),
+                    desc: balanceDirection === 'favor_winners'
+                      ? t('settings.general.balanceWeightsModeCubicBoostDesc', 'chances = peso × (vitórias + 1)³')
+                      : t('settings.general.balanceWeightsModeCubicDesc', 'chances = peso / (vitórias + 1)³'),
                   },
                   {
                     id: 'relative',
                     label: t('settings.general.balanceWeightsModeRelative', 'Relativo Dinâmico (Normalizado)'),
-                    desc: t('settings.general.balanceWeightsModeRelativeDesc', 'chances = peso × ((mín. vitórias + 1) / (vitórias + 1))³'),
+                    desc: balanceDirection === 'favor_winners'
+                      ? t('settings.general.balanceWeightsModeRelativeBoostDesc', 'chances = peso × ((vitórias + 1) / (mín. vitórias + 1))³')
+                      : t('settings.general.balanceWeightsModeRelativeDesc', 'chances = peso × ((mín. vitórias + 1) / (vitórias + 1))³'),
                   },
                 ].map(mode => (
                   <button
@@ -510,10 +598,22 @@ export const GeneralSettings = () => {
           <div className="flex items-center justify-between pt-3 border-t border-[var(--studio-border)] gap-4">
             <div className="flex-1">
               <label className="text-sm font-medium text-[var(--studio-text)] flex items-center gap-2">
-                <TrendingUp size={15} className="text-emerald-600 dark:text-emerald-400" />
-                <span>{t('settings.general.pitySystem')}</span>
+                {balanceDirection === 'favor_winners' ? (
+                  <Flame size={15} className="text-amber-600 dark:text-amber-400" />
+                ) : (
+                  <TrendingUp size={15} className="text-emerald-600 dark:text-emerald-400" />
+                )}
+                <span>
+                  {balanceDirection === 'favor_winners'
+                    ? t('settings.general.pitySystemWinners', 'Acumulação por Vitórias')
+                    : t('settings.general.pitySystem')}
+                </span>
               </label>
-              <p className="text-xs text-[var(--studio-text-muted)] mt-1">{t('settings.general.pitySystemDesc')}</p>
+              <p className="text-xs text-[var(--studio-text-muted)] mt-1">
+                {balanceDirection === 'favor_winners'
+                  ? t('settings.general.pitySystemWinnersDesc', 'Acumula +1 de peso a cada vitória conquistada (efeito embalo).')
+                  : t('settings.general.pitySystemDesc')}
+              </p>
             </div>
             <Toggle enabled={pitySystemEnabled} onChange={setPitySystemEnabled} />
           </div>

@@ -15,6 +15,7 @@ import {
   getNearestTrackInfo,
   terrainHeightAt,
 } from './trackCircuit';
+import { sectorizeTransforms } from './raceVisibility';
 
 const MODEL_BASE = `${import.meta.env.BASE_URL}models/`;
 
@@ -426,7 +427,11 @@ interface NormalizedPropMetrics {
   size: [number, number, number];
 }
 
-function getNormalizedProp(scene: THREE.Object3D): {
+function getNormalizedProp(
+  scene: THREE.Object3D,
+  castShadow = true,
+  receiveShadow = true
+): {
   cloned: THREE.Object3D;
   metrics: NormalizedPropMetrics;
 } {
@@ -440,8 +445,8 @@ function getNormalizedProp(scene: THREE.Object3D): {
 
   cloned.traverse((child) => {
     if (child instanceof THREE.Mesh) {
-      child.castShadow = true;
-      child.receiveShadow = true;
+      child.castShadow = castShadow;
+      child.receiveShadow = receiveShadow;
     }
   });
 
@@ -462,36 +467,121 @@ const NormalizedGLBProp = ({
   position = [0, 0, 0],
   rotation = [0, 0, 0],
   scale = [1, 1, 1],
+  castShadow = true,
+  receiveShadow = true,
 }: {
   url: string;
   position?: [number, number, number];
   rotation?: [number, number, number];
   scale?: [number, number, number] | number;
+  castShadow?: boolean;
+  receiveShadow?: boolean;
 }) => {
   const gltf = useGLTF(url);
-  const { cloned, metrics } = useMemo(() => getNormalizedProp(gltf.scene), [gltf.scene]);
+  const groupRef = useRef<THREE.Group>(null);
+  const { cloned, metrics } = useMemo(
+    () => getNormalizedProp(gltf.scene, castShadow, receiveShadow),
+    [gltf.scene, castShadow, receiveShadow]
+  );
   const scaleArr: [number, number, number] =
     typeof scale === 'number' ? [scale, scale, scale] : scale;
 
+  useEffect(() => {
+    const g = groupRef.current;
+    if (!g) return;
+    g.matrixAutoUpdate = true;
+    g.updateMatrix();
+    g.updateMatrixWorld(true);
+    g.traverse((obj) => {
+      obj.matrixAutoUpdate = false;
+    });
+  }, [position, rotation, scale, cloned]);
+
   return (
-    <group position={position} rotation={rotation} scale={scaleArr}>
+    <group ref={groupRef} position={position} rotation={rotation} scale={scaleArr}>
       <primitive object={cloned} position={metrics.offset} />
     </group>
   );
 };
 
+interface PropTransformEntry {
+  position: [number, number, number];
+  rotationY: number;
+  scale: [number, number, number];
+}
+
+const InstancedGLBSector = ({
+  subMeshes,
+  transforms,
+  castShadow,
+  receiveShadow,
+}: {
+  subMeshes: { geometry: THREE.BufferGeometry; material: THREE.Material | THREE.Material[] }[];
+  transforms: PropTransformEntry[];
+  castShadow: boolean;
+  receiveShadow: boolean;
+}) => {
+  const meshGroupRef = useRef<THREE.Group>(null);
+
+  useEffect(() => {
+    const group = meshGroupRef.current;
+    if (!group || transforms.length === 0) return;
+    const dummy = new THREE.Object3D();
+    group.children.forEach((child) => {
+      if (!(child instanceof THREE.InstancedMesh)) return;
+      for (let i = 0; i < transforms.length; i++) {
+        const tr = transforms[i];
+        dummy.position.set(tr.position[0], tr.position[1], tr.position[2]);
+        dummy.rotation.set(0, tr.rotationY, 0);
+        dummy.scale.set(tr.scale[0], tr.scale[1], tr.scale[2]);
+        dummy.updateMatrix();
+        child.setMatrixAt(i, dummy.matrix);
+      }
+      child.count = transforms.length;
+      child.instanceMatrix.needsUpdate = true;
+      child.computeBoundingSphere();
+      child.matrixAutoUpdate = false;
+      child.updateMatrix();
+    });
+    group.matrixAutoUpdate = false;
+    group.updateMatrixWorld(true);
+  }, [transforms, subMeshes]);
+
+  return (
+    <group ref={meshGroupRef}>
+      {subMeshes.map((sub, idx) => (
+        <instancedMesh
+          key={`inst-${idx}`}
+          args={[sub.geometry, sub.material, transforms.length]}
+          castShadow={castShadow}
+          receiveShadow={receiveShadow}
+          frustumCulled
+        />
+      ))}
+    </group>
+  );
+};
+
 /**
- * Renders N copies of a multi-part CC0 GLB prop as GPU InstancedMeshes (1 draw call per sub-material).
+ * Renders N copies of a multi-part CC0 GLB prop partitioned into spatial sectors so
+ * Three.js frustum culling skips off-camera quadrants cleanly with minimal draw calls.
  */
 const InstancedGLBProp = ({
   url,
   transforms,
+  castShadow = false,
+  receiveShadow = true,
+  sectorCols = 3,
+  sectorRows = 2,
 }: {
   url: string;
-  transforms: { position: [number, number, number]; rotationY: number; scale: [number, number, number] }[];
+  transforms: PropTransformEntry[];
+  castShadow?: boolean;
+  receiveShadow?: boolean;
+  sectorCols?: number;
+  sectorRows?: number;
 }) => {
   const gltf = useGLTF(url);
-  const meshGroupRef = useRef<THREE.Group>(null);
 
   const subMeshes = useMemo(() => {
     const root = gltf.scene;
@@ -524,35 +614,22 @@ const InstancedGLBProp = ({
     };
   }, [subMeshes]);
 
-  useEffect(() => {
-    if (!meshGroupRef.current || transforms.length === 0) return;
-    const dummy = new THREE.Object3D();
-    meshGroupRef.current.children.forEach((child) => {
-      if (!(child instanceof THREE.InstancedMesh)) return;
-      for (let i = 0; i < transforms.length; i++) {
-        const tr = transforms[i];
-        dummy.position.set(tr.position[0], tr.position[1], tr.position[2]);
-        dummy.rotation.set(0, tr.rotationY, 0);
-        dummy.scale.set(tr.scale[0], tr.scale[1], tr.scale[2]);
-        dummy.updateMatrix();
-        child.setMatrixAt(i, dummy.matrix);
-      }
-      child.count = transforms.length;
-      child.instanceMatrix.needsUpdate = true;
-      child.computeBoundingSphere();
-    });
-  }, [transforms, subMeshes]);
+  const sectors = useMemo(
+    () => sectorizeTransforms(transforms, sectorCols, sectorRows),
+    [transforms, sectorCols, sectorRows]
+  );
 
-  if (transforms.length === 0) return null;
+  if (sectors.length === 0) return null;
 
   return (
-    <group ref={meshGroupRef}>
-      {subMeshes.map((sub, idx) => (
-        <instancedMesh
-          key={`inst-${idx}`}
-          args={[sub.geometry, sub.material, transforms.length]}
-          castShadow
-          receiveShadow
+    <group>
+      {sectors.map((sectorTransforms, sIdx) => (
+        <InstancedGLBSector
+          key={`sector-${sIdx}`}
+          subMeshes={subMeshes}
+          transforms={sectorTransforms}
+          castShadow={castShadow}
+          receiveShadow={receiveShadow}
         />
       ))}
     </group>
@@ -663,7 +740,7 @@ export const CC0InterlagosSceneryProps = () => {
         />
       ))}
 
-      {/* Team Hospitality & Fan Zone Tents behind Main Grandstand */}
+      {/* Team Hospitality & Fan Zone Tents behind Main Grandstand (no shadow cast) */}
       {[-68, -28, 36, 76].map((tx, i) => (
         <NormalizedGLBProp
           key={`int-tent-${i}`}
@@ -671,6 +748,7 @@ export const CC0InterlagosSceneryProps = () => {
           position={[tx, terrainHeightAt(tx, 200, 'interlagos') - 0.1, 200]}
           rotation={[0, 0, 0]}
           scale={[11, 8.5, 9]}
+          castShadow={false}
         />
       ))}
 
@@ -714,25 +792,27 @@ export const CC0InterlagosSceneryProps = () => {
         ))}
       </group>
 
-      {/* Checkered Flags flanking Start/Finish */}
+      {/* Checkered Flags flanking Start/Finish (no shadow cast) */}
       <NormalizedGLBProp
         url={CC0_MODELS.scenery.flagCheckers}
         position={[landmarks.startPose.x + 2, landmarks.startPose.y, landmarks.startPose.z + TRACK_HALF_WIDTH + 2.2]}
         rotation={[0, landmarks.startPose.angle, 0]}
         scale={[7, 7, 7]}
+        castShadow={false}
       />
       <NormalizedGLBProp
         url={CC0_MODELS.scenery.flagCheckers}
         position={[landmarks.startPose.x + 2, landmarks.startPose.y, landmarks.startPose.z - TRACK_HALF_WIDTH - 2.2]}
         rotation={[0, landmarks.startPose.angle, 0]}
         scale={[7, 7, 7]}
+        castShadow={false}
       />
 
-      {/* Instanced Light Posts, Trackside Cameras & Atlantic Forest CC0 Trees */}
-      <InstancedGLBProp url={CC0_MODELS.scenery.lightPostLarge} transforms={lightPosts} />
-      <InstancedGLBProp url={CC0_MODELS.scenery.camera} transforms={cameraProps} />
-      <InstancedGLBProp url={CC0_MODELS.scenery.treeOak} transforms={oakTrees} />
-      <InstancedGLBProp url={CC0_MODELS.scenery.treeLarge} transforms={tallTrees} />
+      {/* Sector-Culled Instanced Light Posts, Trackside Cameras & Atlantic Forest CC0 Trees */}
+      <InstancedGLBProp url={CC0_MODELS.scenery.lightPostLarge} transforms={lightPosts} castShadow={false} receiveShadow={false} sectorCols={2} sectorRows={2} />
+      <InstancedGLBProp url={CC0_MODELS.scenery.camera} transforms={cameraProps} castShadow={false} receiveShadow={false} sectorCols={1} sectorRows={1} />
+      <InstancedGLBProp url={CC0_MODELS.scenery.treeOak} transforms={oakTrees} castShadow={false} receiveShadow={false} sectorCols={3} sectorRows={2} />
+      <InstancedGLBProp url={CC0_MODELS.scenery.treeLarge} transforms={tallTrees} castShadow={false} receiveShadow={false} sectorCols={3} sectorRows={2} />
     </group>
   );
 };
@@ -854,7 +934,7 @@ export const CC0DaytonaSceneryProps = () => {
         />
       ))}
 
-      {/* Daytona Infield Fan Zone Hospitality Tents beside Lake Lloyd */}
+      {/* Daytona Infield Fan Zone Hospitality Tents beside Lake Lloyd (no shadow cast) */}
       {[-52, 52].map((tx, i) => (
         <NormalizedGLBProp
           key={`day-tent-${i}`}
@@ -862,6 +942,7 @@ export const CC0DaytonaSceneryProps = () => {
           position={[tx, 0, 74]}
           rotation={[0, Math.PI, 0]}
           scale={[13, 8, 9]}
+          castShadow={false}
         />
       ))}
 
@@ -873,18 +954,19 @@ export const CC0DaytonaSceneryProps = () => {
         scale={[16, 26, 16]}
       />
 
-      {/* Checkered Flags at Tri-Oval Start/Finish */}
+      {/* Checkered Flags at Tri-Oval Start/Finish (no shadow cast) */}
       <NormalizedGLBProp
         url={CC0_MODELS.scenery.flagCheckers}
         position={[startPose.x + 2, 0, startPose.z - DAYTONA_HALF_WIDTH - 6.5]}
         rotation={[0, startPose.angle, 0]}
         scale={[7.5, 7.5, 7.5]}
+        castShadow={false}
       />
 
-      {/* Instanced Stadium Floodlights, Trackside Cameras & Florida Coastal Palms */}
-      <InstancedGLBProp url={CC0_MODELS.scenery.lightPostLarge} transforms={floodlights} />
-      <InstancedGLBProp url={CC0_MODELS.scenery.camera} transforms={tracksideCameras} />
-      <InstancedGLBProp url={CC0_MODELS.scenery.treePalm} transforms={palmTrees} />
+      {/* Sector-Culled Instanced Stadium Floodlights, Trackside Cameras & Florida Coastal Palms */}
+      <InstancedGLBProp url={CC0_MODELS.scenery.lightPostLarge} transforms={floodlights} castShadow={false} receiveShadow={false} sectorCols={2} sectorRows={2} />
+      <InstancedGLBProp url={CC0_MODELS.scenery.camera} transforms={tracksideCameras} castShadow={false} receiveShadow={false} sectorCols={1} sectorRows={1} />
+      <InstancedGLBProp url={CC0_MODELS.scenery.treePalm} transforms={palmTrees} castShadow={false} receiveShadow={false} sectorCols={3} sectorRows={2} />
     </group>
   );
 };

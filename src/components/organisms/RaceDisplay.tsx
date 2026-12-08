@@ -43,12 +43,70 @@ import {
   getTimingRowHeight,
 } from './race/RaceHUD';
 import { preloadCC0RaceAssets } from './race/RaceGLBModels';
+import { frameVisibility } from './race/raceVisibility';
 
 const HIDDEN_FINISH_BANNER: FinishBannerState = {
   phase: 'hidden',
   driverId: '',
   driverName: '',
   color: '#ef4444',
+};
+
+const FocusedShadowSun = ({
+  isDaytona,
+  isSoftwareGl,
+}: {
+  isDaytona: boolean;
+  isSoftwareGl: boolean;
+}) => {
+  const sunRef = useRef<THREE.DirectionalLight>(null);
+  const sunTarget = useMemo(() => new THREE.Object3D(), []);
+  const lastSnapRef = useRef({ x: NaN, y: NaN, z: NaN });
+
+  useEffect(() => {
+    if (sunRef.current) {
+      sunRef.current.target = sunTarget;
+    }
+  }, [sunTarget]);
+
+  useFrame(() => {
+    if (isSoftwareGl || !sunRef.current) return;
+    const focus = frameVisibility.focusTarget;
+    const tx = Math.round(focus.x);
+    const ty = Math.round(focus.y);
+    const tz = Math.round(focus.z);
+    if (tx !== lastSnapRef.current.x || ty !== lastSnapRef.current.y || tz !== lastSnapRef.current.z) {
+      lastSnapRef.current.x = tx;
+      lastSnapRef.current.y = ty;
+      lastSnapRef.current.z = tz;
+      sunTarget.position.set(tx, ty, tz);
+      sunTarget.updateMatrixWorld();
+      sunRef.current.position.set(tx + 125, ty + 175, tz + 95);
+      sunRef.current.updateMatrixWorld();
+    }
+  });
+
+  return (
+    <>
+      <primitive object={sunTarget} />
+      <directionalLight
+        ref={sunRef}
+        position={[125, 175, 95]}
+        intensity={isDaytona ? 2.85 : 2.45}
+        color={isDaytona ? '#fffbeb' : '#fff6e0'}
+        castShadow={!isSoftwareGl}
+        shadow-mapSize={[1024, 1024]}
+        shadow-bias={-0.0005}
+        shadow-normalBias={0.035}
+        shadow-camera-left={-95}
+        shadow-camera-right={95}
+        shadow-camera-top={95}
+        shadow-camera-bottom={-95}
+        shadow-camera-near={20}
+        shadow-camera-far={420}
+      />
+    </>
+  );
 };
 
 function detectSoftwareWebGL(): { supported: boolean; isSoftwareGl: boolean } {
@@ -683,23 +741,26 @@ const RaceScene = ({
     <>
       <ProceduralEnvironment trackStyle={raceTrackStyle} />
 
-      {/* Calibrated 3-point Clear Broadcast Daylight Lighting Rig (brighter coastal sun in Daytona) */}
-      <hemisphereLight args={[isDaytona ? '#e0f2fe' : '#bae6fd', '#3f6212', isDaytona ? 1.15 : 0.95]} />
-      <directionalLight
-        position={[125, 175, 95]}
-        intensity={isDaytona ? 2.85 : 2.45}
-        color={isDaytona ? '#fffbeb' : '#fff6e0'}
-        castShadow={!isSoftwareGl}
-        shadow-mapSize={[2048, 2048]}
-        shadow-bias={-0.0004}
-        shadow-normalBias={0.03}
-        shadow-camera-left={isDaytona ? -310 : -240}
-        shadow-camera-right={isDaytona ? 310 : 240}
-        shadow-camera-top={isDaytona ? 240 : 220}
-        shadow-camera-bottom={isDaytona ? -240 : -220}
-        shadow-camera-near={15}
-        shadow-camera-far={580}
+      {/* Camera controller runs before sun/racers/effects so frame frustum & focus are fresh */}
+      <RaceCameraAndAudio
+        isSpinning={isSpinning}
+        isReplayActive={isReplayActive}
+        expectedWinnerId={activeWinnerId}
+        positionsRef={racerPositionsRef}
+        leaderPosRef={leaderPosRef}
+        winnerPosRef={winnerPosRef}
+        startPhase={startPhase}
+        manualCamera={manualCamera}
+        focusedDriverId={focusedDriverId}
+        onBroadcastStateChange={onBroadcastStateChange}
+        trackStyle={raceTrackStyle}
+        simTimeRef={simTimeRef}
+        timeScaleRef={timeScaleRef}
       />
+
+      {/* Calibrated 3-point Clear Broadcast Daylight Lighting Rig with PCFShadowMap focused on active cars */}
+      <hemisphereLight args={[isDaytona ? '#e0f2fe' : '#bae6fd', '#3f6212', isDaytona ? 1.15 : 0.95]} />
+      <FocusedShadowSun isDaytona={isDaytona} isSoftwareGl={isSoftwareGl} />
       <directionalLight position={[-115, 75, -110]} intensity={isDaytona ? 0.78 : 0.65} color="#93c5fd" />
 
       <LeaderboardBridge
@@ -765,22 +826,6 @@ const RaceScene = ({
           />
         );
       })}
-
-      <RaceCameraAndAudio
-        isSpinning={isSpinning}
-        isReplayActive={isReplayActive}
-        expectedWinnerId={activeWinnerId}
-        positionsRef={racerPositionsRef}
-        leaderPosRef={leaderPosRef}
-        winnerPosRef={winnerPosRef}
-        startPhase={startPhase}
-        manualCamera={manualCamera}
-        focusedDriverId={focusedDriverId}
-        onBroadcastStateChange={onBroadcastStateChange}
-        trackStyle={raceTrackStyle}
-        simTimeRef={simTimeRef}
-        timeScaleRef={timeScaleRef}
-      />
     </>
   );
 };
@@ -1136,18 +1181,22 @@ export const RaceDisplay = () => {
         </div>
       ) : (
         <Canvas
-          shadows={!glProbe.isSoftwareGl}
-          dpr={glProbe.isSoftwareGl ? 1 : [1, 2]}
+          shadows={glProbe.isSoftwareGl ? false : 'percentage'}
+          dpr={glProbe.isSoftwareGl ? 1 : [1, 1.5]}
           gl={{
             powerPreference: 'high-performance',
             antialias: !glProbe.isSoftwareGl,
             toneMapping: THREE.ACESFilmicToneMapping,
             toneMappingExposure: 1.08,
           }}
-          camera={{ position: [-4, 24, 186], fov: 45, near: 0.25, far: 1400 }}
+          camera={{ position: [-4, 24, 186], fov: 45, near: 0.35, far: 820 }}
           onCreated={({ gl }) => {
             canvasElRef.current = gl.domElement;
             gl.outputColorSpace = THREE.SRGBColorSpace;
+            if (!glProbe.isSoftwareGl) {
+              gl.shadowMap.enabled = true;
+              gl.shadowMap.type = THREE.PCFShadowMap;
+            }
           }}
         >
           <React.Suspense fallback={null}>

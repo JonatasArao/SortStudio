@@ -162,7 +162,7 @@ const CompactTelemetryCard = ({
   return (
     <section
       aria-label="Telemetria"
-      className="pointer-events-none select-none w-fit max-w-[calc(100vw-1.5rem)] rounded-lg bg-[#0d0f17]/88 backdrop-blur-md border border-white/12 shadow-[0_10px_28px_rgba(0,0,0,0.68)] overflow-hidden"
+      className="pointer-events-none select-none w-fit max-w-[calc(100vw-1.5rem)] rounded-lg bg-[#0d0f17]/94 border border-white/12 shadow-[0_10px_28px_rgba(0,0,0,0.68)] overflow-hidden"
     >
       <div className="px-3 py-1.5 flex items-center gap-2.5 sm:gap-3">
         {/* Driver identity */}
@@ -324,7 +324,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
       {/* ================= SIMPLIFIED AUTO-SIZING TIMING TOWER ================= */}
       <aside
         aria-label={t('race.pos', 'POS')}
-        className="absolute top-3 left-3 sm:top-4 sm:left-4 z-20 w-48 sm:w-56 max-h-[calc(100%-8.5rem)] xl:max-h-[calc(100%-3rem)] flex flex-col rounded-lg bg-[#0d0f17]/88 backdrop-blur-md border border-white/12 shadow-[0_12px_32px_rgba(0,0,0,0.68)] overflow-hidden"
+        className="absolute top-3 left-3 sm:top-4 sm:left-4 z-20 w-48 sm:w-56 max-h-[calc(100%-8.5rem)] xl:max-h-[calc(100%-3rem)] flex flex-col rounded-lg bg-[#0d0f17]/94 border border-white/12 shadow-[0_12px_32px_rgba(0,0,0,0.68)] overflow-hidden"
       >
         <div
           className={`w-full h-[2px] shrink-0 ${isSuperOval ? 'bg-[#FACC15]' : 'bg-[#E10600]'}`}
@@ -647,7 +647,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
       {/* ================= LAYER 2: COLLAPSIBLE TOP-RIGHT BROADCAST & REPLAY PANEL ================= */}
       {showBroadcastLayer && (
         <div
-          className={`absolute top-3 right-3 sm:top-4 sm:right-4 z-30 flex flex-col rounded-lg bg-[#0d0f17]/88 backdrop-blur-md border border-white/12 shadow-[0_12px_32px_rgba(0,0,0,0.68)] overflow-hidden transition-[width] duration-200 ${
+          className={`absolute top-3 right-3 sm:top-4 sm:right-4 z-30 flex flex-col rounded-lg bg-[#0d0f17]/94 border border-white/12 shadow-[0_12px_32px_rgba(0,0,0,0.68)] overflow-hidden transition-[width] duration-200 ${
             isHudCollapsed ? 'w-fit min-w-[136px] max-w-[190px]' : 'w-60 sm:w-64 max-h-[calc(100%-8.5rem)]'
           }`}
         >

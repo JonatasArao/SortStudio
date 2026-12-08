@@ -89,6 +89,9 @@ export const useAppInitialization = () => {
           if (settings.autoContinueElimination !== undefined) state.setAutoContinueElimination(settings.autoContinueElimination);
           if (settings.balanceWeightsByWins !== undefined) state.setBalanceWeightsByWins(settings.balanceWeightsByWins);
           if (settings.balanceWeightsMode !== undefined) state.setBalanceWeightsMode(settings.balanceWeightsMode);
+          if (settings.balanceDirection !== undefined) {
+            state.setBalanceDirection(settings.balanceDirection === 'favor_winners' ? 'favor_winners' : 'favor_losers');
+          }
           if (settings.balanceScope !== undefined) state.setBalanceScope(settings.balanceScope);
           if (settings.pitySystemEnabled !== undefined) state.setPitySystemEnabled(settings.pitySystemEnabled);
           if (settings.ignoreNewItemWeight !== undefined) state.setIgnoreNewItemWeight(settings.ignoreNewItemWeight);
@@ -220,6 +223,7 @@ export const useAppInitialization = () => {
   const autoContinueElimination = useAppStore(s => s.autoContinueElimination);
   const balanceWeightsByWins = useAppStore(s => s.balanceWeightsByWins);
   const balanceWeightsMode = useAppStore(s => s.balanceWeightsMode);
+  const balanceDirection = useAppStore(s => s.balanceDirection);
   const balanceScope = useAppStore(s => s.balanceScope);
   const pitySystemEnabled = useAppStore(s => s.pitySystemEnabled);
   const ignoreNewItemWeight = useAppStore(s => s.ignoreNewItemWeight);
@@ -259,6 +263,7 @@ export const useAppInitialization = () => {
       autoContinueElimination,
       balanceWeightsByWins,
       balanceWeightsMode,
+      balanceDirection,
       balanceScope,
       pitySystemEnabled,
       ignoreNewItemWeight,
@@ -282,7 +287,7 @@ export const useAppInitialization = () => {
     isLoaded, spinTime, showConfetti, autoRemoveWinner, soundEnabled, 
     masterVolume, tickSoundType, spinSoundMode, winSoundType, textSize, 
     centerSize, isAdvancedEntries, eliminationMessage, grandWinnerMessage,
-    eliminationMode, autoContinueElimination, balanceWeightsByWins, balanceWeightsMode, balanceScope, pitySystemEnabled, ignoreNewItemWeight, newItemWeightMode, showPitySystemVisually, antiRepetitionEnabled, antiRepetitionCount, eliminationSoundType,
+    eliminationMode, autoContinueElimination, balanceWeightsByWins, balanceWeightsMode, balanceDirection, balanceScope, pitySystemEnabled, ignoreNewItemWeight, newItemWeightMode, showPitySystemVisually, antiRepetitionEnabled, antiRepetitionCount, eliminationSoundType,
     eliminationSpinTime, wheelTheme, wheelScale, sliceBorderWidth, pointerStyle, uiDensity, centerBgColor, penaltySaveWins, testModeEnabled, raceTrackStyle
   ]);
 
