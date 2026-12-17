@@ -1,20 +1,62 @@
 import { Item, Result } from "../types";
 
+export interface WinEvent {
+  drawId: string;
+  drawNumber: number; // 1-based chronological draw index in evaluated results
+  timestamp: number | null;
+  type: "winner" | "grand_winner";
+  winOrdinal: number; // 1st win, 2nd win, etc.
+  daysSincePreviousWin: number | null;
+  drawsSincePreviousWin: number | null; // 0 means consecutive draws (back-to-back)
+}
+
+export interface DrawParticipationTick {
+  drawNumber: number;
+  drawId: string;
+  timestamp: number | null;
+  won: boolean;
+  type: "winner" | "grand_winner";
+}
+
 export interface ParticipantStat {
   name: string;
+  color?: string;
   winsCount: number;
+  grandWinsCount: number;
+  totalDraws: number;
+  firstWinTimestamp: number | null;
   lastWinTimestamp: number | null;
+  firstWinDrawNumber: number | null;
+  lastWinDrawNumber: number | null;
   firstSeenTimestamp: number | null;
   daysWithoutWin: number;
   drawsWithoutWin: number;
   maxDaysWithoutWin: number;
-  avgDaysBetweenWins: number | null;
   maxDrawsWithoutWin: number;
+  avgDaysBetweenWins: number | null;
+  avgDrawsBetweenWins: number | null;
+  currentStreak: number;
+  maxStreak: number;
   luckiestDayOfWeek: number | null;
-  winRate: number;
+  luckiestDays: number[];
+  luckiestDayCount: number;
+  winRate: number; // Percentage share of total draws won (0..100)
   hasWon: boolean;
   isOnWheel: boolean;
   winTimestamps: number[];
+  winHistory: WinEvent[]; // Sorted newest-first
+  participationTimeline: DrawParticipationTick[]; // Chronological (oldest -> newest)
+}
+
+const MS_PER_DAY = 86_400_000;
+
+function toCalendarDayUtcMs(ts: number): number {
+  const d = new Date(ts);
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+export function diffCalendarDays(newerTs: number, olderTs: number): number {
+  return Math.max(0, Math.round((toCalendarDayUtcMs(newerTs) - toCalendarDayUtcMs(olderTs)) / MS_PER_DAY));
 }
 
 /**
@@ -22,10 +64,6 @@ export interface ParticipantStat {
  * Rule: More victories is better ranked.
  * Tiebreaker: Whoever has the oldest last win ("quem tem a última vitória mais antiga",
  * meaning who reached that number of victories first) is better ranked.
- * Returns:
- * < 0 if participant A is ranked better than B (A comes first)
- * > 0 if participant B is ranked better than A (B comes first)
- * 0 if completely tied
  */
 export function compareParticipantsByWins(a: ParticipantStat, b: ParticipantStat): number {
   // 1. More wins is better
@@ -33,15 +71,21 @@ export function compareParticipantsByWins(a: ParticipantStat, b: ParticipantStat
     return b.winsCount - a.winsCount;
   }
 
-  // 2. Tiebreaker: quem tem a última vitória mais antiga (quem chegou primeiro naquele número de vitórias)
+  // 2. Tiebreaker: who reached that number of victories first (oldest last win)
   if (a.winsCount > 0 && b.winsCount > 0) {
-    if (a.lastWinTimestamp && b.lastWinTimestamp && a.lastWinTimestamp !== b.lastWinTimestamp) {
+    if (a.lastWinDrawNumber !== null && b.lastWinDrawNumber !== null && a.lastWinDrawNumber !== b.lastWinDrawNumber) {
+      return a.lastWinDrawNumber - b.lastWinDrawNumber;
+    }
+    if (a.lastWinTimestamp !== null && b.lastWinTimestamp !== null && a.lastWinTimestamp !== b.lastWinTimestamp) {
       return a.lastWinTimestamp - b.lastWinTimestamp;
     }
   }
 
-  // 3. If neither has won: tiebreak by who was seen first
-  if (a.firstSeenTimestamp && b.firstSeenTimestamp && a.firstSeenTimestamp !== b.firstSeenTimestamp) {
+  // 3. If neither has won: active on wheel before inactive, then earliest seen
+  if (a.isOnWheel !== b.isOnWheel) {
+    return a.isOnWheel ? -1 : 1;
+  }
+  if (a.firstSeenTimestamp !== null && b.firstSeenTimestamp !== null && a.firstSeenTimestamp !== b.firstSeenTimestamp) {
     return a.firstSeenTimestamp - b.firstSeenTimestamp;
   }
 
@@ -57,79 +101,117 @@ export function getParticipantStats(
 ): ParticipantStat[] {
   const now = Date.now();
   const refTime = referenceTimestamp !== undefined ? referenceTimestamp : now;
-  const todayStart = new Date(refTime).setHours(0, 0, 0, 0);
 
-  const map = new Map<
-    string,
-    {
-      displayName: string;
-      winsCount: number;
-      lastWinTimestamp: number | null;
-      firstSeenTimestamp: number | null;
-      hasWon: boolean;
-      isOnWheel: boolean;
-      winTimestamps: number[];
-    }
-  >();
+  // Normalize all valid winning draws chronologically (oldest -> newest)
+  // results is stored newest-first by convention, so larger index = older when timestamps tie
+  const sortedDraws = results
+    .map((r, idx) => ({
+      result: r,
+      ts: r.timestamp && r.timestamp > 0 ? r.timestamp : null,
+      seqOrder: results.length - 1 - idx,
+    }))
+    .filter((d) => d.result.type === "winner" || d.result.type === "grand_winner" || !d.result.type)
+    .sort((a, b) => {
+      const tsA = a.ts ?? 0;
+      const tsB = b.ts ?? 0;
+      if (tsA !== tsB) return tsA - tsB;
+      return a.seqOrder - b.seqOrder;
+    });
+
+  const totalDraws = sortedDraws.length;
+
+  interface MutableParticipant {
+    displayName: string;
+    color?: string;
+    winsCount: number;
+    grandWinsCount: number;
+    firstSeenTimestamp: number | null;
+    isOnWheel: boolean;
+    winEntries: {
+      drawIndex: number; // 0-based index in sortedDraws
+      drawNumber: number; // 1-based
+      drawId: string;
+      timestamp: number | null;
+      type: "winner" | "grand_winner";
+    }[];
+  }
+
+  const map = new Map<string, MutableParticipant>();
 
   // 1. Collect from items currently on wheel (skip if season is finished)
   if (!isSeasonFinished) {
     items.forEach((item) => {
       const name = item.text.trim();
       const key = name.toLowerCase();
+      if (!key) return;
       const isOnWheel = item.enabled !== false;
-      if (key && !map.has(key)) {
+      if (!map.has(key)) {
         map.set(key, {
           displayName: name,
+          color: item.color,
           winsCount: 0,
-          lastWinTimestamp: null,
+          grandWinsCount: 0,
           firstSeenTimestamp: null,
-          hasWon: false,
-          isOnWheel: isOnWheel,
-          winTimestamps: [],
+          isOnWheel,
+          winEntries: [],
         });
-      } else if (key && map.has(key)) {
-        if (isOnWheel) {
-          map.get(key)!.isOnWheel = true;
-        }
+      } else {
+        const existing = map.get(key)!;
+        if (isOnWheel) existing.isOnWheel = true;
+        if (!existing.color && item.color) existing.color = item.color;
       }
     });
   }
 
-  // 2. Process results (results is an array of draws)
-  results.forEach((res) => {
+  // 2. Process chronologically sorted draws
+  sortedDraws.forEach((draw, drawIdx) => {
+    const res = draw.result;
     const name = res.text.trim();
     const key = name.toLowerCase();
     if (!key) return;
+
     if (!map.has(key)) {
       map.set(key, {
         displayName: name,
+        color: res.color,
         winsCount: 0,
-        lastWinTimestamp: null,
+        grandWinsCount: 0,
         firstSeenTimestamp: null,
-        hasWon: false,
         isOnWheel: false,
-        winTimestamps: [],
+        winEntries: [],
       });
     }
 
     const stat = map.get(key)!;
-    const ts = res.timestamp || now;
+    if (!stat.color && res.color) stat.color = res.color;
 
-    if (stat.firstSeenTimestamp === null || ts < stat.firstSeenTimestamp) {
-      stat.firstSeenTimestamp = ts;
+    if (draw.ts !== null && (stat.firstSeenTimestamp === null || draw.ts < stat.firstSeenTimestamp)) {
+      stat.firstSeenTimestamp = draw.ts;
     }
 
-    const isWin =
-      res.type === "winner" || res.type === "grand_winner" || !res.type;
-    if (isWin) {
-      stat.winsCount++;
-      stat.hasWon = true;
-      if (ts !== null) {
-        stat.winTimestamps.push(ts);
-      }
-      if (stat.lastWinTimestamp === null || ts > stat.lastWinTimestamp) {
-        stat.lastWinTimestamp = ts;
+    const winType: "winner" | "grand_winner" = res.type === "grand_winner" ? "grand_winner" : "winner";
+    stat.winsCount++;
+    if (winType === "grand_winner") stat.grandWinsCount++;
+
+    stat.winEntries.push({
+      drawIndex: drawIdx,
+      drawNumber: drawIdx + 1,
+      drawId: res.drawId,
+      timestamp: draw.ts,
+      type: winType,
+    });
+  });
+
+  // Also inspect non-winning results only for firstSeenTimestamp / color fallback
+  results.forEach((res) => {
+    const key = res.text.trim().toLowerCase();
+    if (!key) return;
+    const stat = map.get(key);
+    if (!stat) return;
+    if (!stat.color && res.color) stat.color = res.color;
+    if (res.timestamp && res.timestamp > 0) {
+      if (stat.firstSeenTimestamp === null || res.timestamp < stat.firstSeenTimestamp) {
+        stat.firstSeenTimestamp = res.timestamp;
       }
     }
   });
@@ -139,129 +221,161 @@ export function getParticipantStats(
     : Array.from(map.values());
 
   return rawStats.map((stat) => {
-    let daysWithoutWin = 0;
-    let drawsWithoutWin = 0;
+    const hasWon = stat.winsCount > 0;
+    const chronologicalWins = stat.winEntries; // Already sorted oldest -> newest by drawIndex
 
-    if (stat.hasWon && stat.lastWinTimestamp !== null) {
-      const winDayStart = new Date(stat.lastWinTimestamp).setHours(0, 0, 0, 0);
-      const diffTime = todayStart - winDayStart;
-      daysWithoutWin = Math.max(
-        0,
-        Math.floor(diffTime / (1000 * 60 * 60 * 24)),
-      );
+    const firstWin = hasWon ? chronologicalWins[0] : null;
+    const lastWin = hasWon ? chronologicalWins[chronologicalWins.length - 1] : null;
 
-      // Count draws that occurred after this participant's last win
-      let count = 0;
-      for (let i = 0; i < results.length; i++) {
-        const r = results[i];
-        const rTs = r.timestamp || 0;
-        if (rTs > stat.lastWinTimestamp) {
-          count++;
+    const firstWinTimestamp = firstWin?.timestamp ?? null;
+    const lastWinTimestamp = lastWin?.timestamp ?? null;
+    const firstWinDrawNumber = firstWin?.drawNumber ?? null;
+    const lastWinDrawNumber = lastWin?.drawNumber ?? null;
+
+    // Dry spell since last win
+    const drawsWithoutWin = hasWon && lastWin ? Math.max(0, totalDraws - 1 - lastWin.drawIndex) : 0;
+    const daysWithoutWin =
+      hasWon && lastWinTimestamp !== null ? diffCalendarDays(refTime, lastWinTimestamp) : 0;
+
+    // Build WinEvents and inter-win gaps
+    let maxDaysWithoutWin = hasWon ? daysWithoutWin : 0;
+    let maxDrawsWithoutWin = hasWon ? drawsWithoutWin : 0;
+    let sumDaysBetweenWins = 0;
+    let validDayGapCount = 0;
+    let maxStreak = hasWon ? 1 : 0;
+    let currentRunStreak = 0;
+
+    const chronologicalEvents: WinEvent[] = chronologicalWins.map((entry, i) => {
+      const prev = i > 0 ? chronologicalWins[i - 1] : null;
+      const drawsSincePreviousWin = prev ? entry.drawIndex - prev.drawIndex - 1 : null;
+      const daysSincePreviousWin =
+        prev && entry.timestamp !== null && prev.timestamp !== null
+          ? diffCalendarDays(entry.timestamp, prev.timestamp)
+          : null;
+
+      if (drawsSincePreviousWin !== null) {
+        if (drawsSincePreviousWin > maxDrawsWithoutWin) {
+          maxDrawsWithoutWin = drawsSincePreviousWin;
+        }
+        if (drawsSincePreviousWin === 0) {
+          currentRunStreak = currentRunStreak === 0 ? 2 : currentRunStreak + 1;
+        } else {
+          currentRunStreak = 1;
+        }
+      } else {
+        currentRunStreak = 1;
+      }
+
+      if (currentRunStreak > maxStreak) {
+        maxStreak = currentRunStreak;
+      }
+
+      if (daysSincePreviousWin !== null) {
+        if (daysSincePreviousWin > maxDaysWithoutWin) {
+          maxDaysWithoutWin = daysSincePreviousWin;
+        }
+        sumDaysBetweenWins += daysSincePreviousWin;
+        validDayGapCount++;
+      }
+
+      return {
+        drawId: entry.drawId,
+        drawNumber: entry.drawNumber,
+        timestamp: entry.timestamp,
+        type: entry.type,
+        winOrdinal: i + 1,
+        daysSincePreviousWin,
+        drawsSincePreviousWin,
+      };
+    });
+
+    // Current active streak (only > 0 if participant won the very last draw)
+    let currentStreak = 0;
+    if (hasWon && lastWin && lastWin.drawIndex === totalDraws - 1) {
+      currentStreak = 1;
+      for (let i = chronologicalWins.length - 2; i >= 0; i--) {
+        if (chronologicalWins[i + 1].drawIndex - chronologicalWins[i].drawIndex === 1) {
+          currentStreak++;
         } else {
           break;
         }
       }
-      drawsWithoutWin = count;
-    } else {
-      // Participants with 0 wins do not have a dry spell yet
-      drawsWithoutWin = 0;
-      daysWithoutWin = 0;
     }
 
-    const sortedWins = stat.winTimestamps.sort((a, b) => b - a);
-    let maxDaysWithoutWin = stat.hasWon ? daysWithoutWin : 0;
+    const avgDaysBetweenWins =
+      validDayGapCount > 0 ? Math.round((sumDaysBetweenWins / validDayGapCount) * 10) / 10 : null;
 
-    let sumDaysBetweenWins = 0;
+    const avgDrawsBetweenWins =
+      hasWon && chronologicalWins.length > 1 && firstWin && lastWin
+        ? Math.round(((lastWin.drawIndex - firstWin.drawIndex) / (chronologicalWins.length - 1)) * 10) / 10
+        : null;
 
-    if (stat.hasWon && sortedWins.length > 1) {
-      for (let i = 0; i < sortedWins.length - 1; i++) {
-        const win1DayStart = new Date(sortedWins[i]).setHours(0, 0, 0, 0);
-        const win2DayStart = new Date(sortedWins[i + 1]).setHours(0, 0, 0, 0);
-        const gap = Math.max(
-          0,
-          Math.floor((win1DayStart - win2DayStart) / 86400000),
-        );
-        maxDaysWithoutWin = Math.max(maxDaysWithoutWin, gap);
-        sumDaysBetweenWins += gap;
-      }
-    }
-
-    let avgDaysBetweenWins: number | null = null;
-    if (stat.hasWon && sortedWins.length > 1) {
-      avgDaysBetweenWins =
-        Math.round((sumDaysBetweenWins / (sortedWins.length - 1)) * 10) / 10;
-    }
-
-    let maxDrawsWithoutWin = stat.hasWon ? drawsWithoutWin : 0;
-    let luckiestDayOfWeek: number | null = null;
-    let winRate = 0;
-
-    if (stat.winTimestamps.length > 0) {
-      const dayCounts = new Array(7).fill(0);
-      stat.winTimestamps.forEach((ts) => {
-        const day = new Date(ts).getDay();
+    // Luckiest weekday(s)
+    const dayCounts = new Array(7).fill(0);
+    chronologicalWins.forEach((entry) => {
+      if (entry.timestamp !== null) {
+        const day = new Date(entry.timestamp).getDay();
         dayCounts[day]++;
-      });
-      let maxDay = -1;
-      let maxCount = 0;
-      dayCounts.forEach((count, day) => {
-        if (count > maxCount) {
-          maxCount = count;
-          maxDay = day;
-        }
-      });
-      if (maxDay !== -1) luckiestDayOfWeek = maxDay;
-    }
-
-    let drawsSinceSeen = 0;
-    let currentDrawsGap = 0;
-    let hasSeenFirstWin = false;
-
-    // results is newest first
-    for (let i = results.length - 1; i >= 0; i--) {
-      const r = results[i];
-      const ts = r.timestamp || now;
-      if (stat.firstSeenTimestamp !== null && ts >= stat.firstSeenTimestamp) {
-        drawsSinceSeen++;
       }
+    });
+    const maxDayCount = Math.max(...dayCounts);
+    const luckiestDays: number[] = [];
+    if (maxDayCount > 0) {
+      dayCounts.forEach((cnt, dayIdx) => {
+        if (cnt === maxDayCount) luckiestDays.push(dayIdx);
+      });
+    }
+    const luckiestDayOfWeek = luckiestDays.length > 0 ? luckiestDays[0] : null;
 
-      const isWin =
-        r.text.trim().toLowerCase() === stat.displayName.toLowerCase() &&
-        (r.type === "winner" || r.type === "grand_winner" || !r.type);
+    // True win share across all draws in the evaluated period
+    const winRate = totalDraws > 0 ? Math.round((stat.winsCount / totalDraws) * 1000) / 10 : 0;
 
-      if (isWin) {
-        if (hasSeenFirstWin && currentDrawsGap > maxDrawsWithoutWin) {
-          maxDrawsWithoutWin = currentDrawsGap;
-        }
-        hasSeenFirstWin = true;
-        currentDrawsGap = 0;
-      } else if (hasSeenFirstWin) {
-        currentDrawsGap++;
-      }
-    }
-    if (hasSeenFirstWin && currentDrawsGap > maxDrawsWithoutWin) {
-      maxDrawsWithoutWin = currentDrawsGap;
-    }
-    
-    if (drawsSinceSeen > 0) {
-       winRate = Math.round((stat.winsCount / drawsSinceSeen) * 1000) / 10;
-    }
+    // Chronological participation strip across all draws
+    const winDrawSet = new Map<number, "winner" | "grand_winner">();
+    chronologicalWins.forEach((w) => winDrawSet.set(w.drawIndex, w.type));
+
+    const participationTimeline: DrawParticipationTick[] = sortedDraws.map((d, idx) => ({
+      drawNumber: idx + 1,
+      drawId: d.result.drawId,
+      timestamp: d.ts,
+      won: winDrawSet.has(idx),
+      type: winDrawSet.get(idx) ?? "winner",
+    }));
+
+    // Newest-first winTimestamps & winHistory for display
+    const winHistory = [...chronologicalEvents].reverse();
+    const winTimestamps = winHistory
+      .map((e) => e.timestamp)
+      .filter((t): t is number => t !== null);
 
     return {
       name: stat.displayName,
+      color: stat.color,
       winsCount: stat.winsCount,
-      lastWinTimestamp: stat.lastWinTimestamp,
+      grandWinsCount: stat.grandWinsCount,
+      totalDraws,
+      firstWinTimestamp,
+      lastWinTimestamp,
+      firstWinDrawNumber,
+      lastWinDrawNumber,
       firstSeenTimestamp: stat.firstSeenTimestamp,
       daysWithoutWin,
       drawsWithoutWin,
       maxDaysWithoutWin,
-      avgDaysBetweenWins,
       maxDrawsWithoutWin,
+      avgDaysBetweenWins,
+      avgDrawsBetweenWins,
+      currentStreak,
+      maxStreak,
       luckiestDayOfWeek,
+      luckiestDays,
+      luckiestDayCount: maxDayCount,
       winRate,
-      hasWon: stat.hasWon,
+      hasWon,
       isOnWheel: stat.isOnWheel,
-      winTimestamps: sortedWins,
+      winTimestamps,
+      winHistory,
+      participationTimeline,
     };
   });
 }

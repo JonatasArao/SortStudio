@@ -1,117 +1,248 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { X, Check, ListOrdered, Trophy, Download, AlertCircle, Trash2, Crown, ChevronDown, ChevronUp, ArrowDown, ArrowUp, Flame, Clock, Search, Sparkles, SortDesc, SortAsc, Users } from 'lucide-react';
+import { X, Check, ListOrdered, Trophy, Download, AlertCircle, Trash2, Crown, ChevronDown, ChevronUp, ArrowDown, ArrowUp, Flame, Clock, Search, Sparkles, SortDesc, SortAsc, Users, Zap, History } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '../../store/useAppStore';
 import { ResultItem } from '../molecules/ResultItem';
 import { Button } from '../atoms/Button';
 import { Input } from '../atoms/Input';
 import { Toggle } from '../atoms/Toggle';
-import { getParticipantStats, ParticipantStat, compareParticipantsByWins } from '../../utils/statsUtils';
+import { getParticipantStats, ParticipantStat, compareParticipantsByWins, DrawParticipationTick } from '../../utils/statsUtils';
 import { SeasonPosterModal } from './SeasonPosterModal';
 
-const formatTimeDiff = (ms: number) => {
-  const days = Math.floor(ms / (1000 * 60 * 60 * 24));
-  if (days > 0) return `${days}d`;
-  const hours = Math.floor(ms / (1000 * 60 * 60));
-  if (hours > 0) return `${hours}h`;
-  const mins = Math.floor(ms / (1000 * 60));
-  if (mins > 0) return `${mins}m`;
-  const secs = Math.floor(ms / 1000);
-  return `${secs}s`;
+const WEEKDAYS_PT = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+const WEEKDAYS_SHORT_PT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const WEEKDAYS_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const WEEKDAYS_SHORT_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+const formatDateTimeParts = (ts: number | null, lang: string) => {
+  if (ts === null) return { date: 'Data desconhecida', time: '' };
+  const d = new Date(ts);
+  const date = d.toLocaleDateString(lang, { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const hasTime = d.getHours() !== 0 || d.getMinutes() !== 0 || d.getSeconds() !== 0;
+  const time = hasTime ? d.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' }) : '';
+  return { date, time };
 };
 
-const RankingItem = ({ st, index, t, i18n, isSeasonActive, isLeader }: { st: ParticipantStat, index: number, t: any, i18n: any, isSeasonActive: boolean, isLeader: boolean }) => {
+const formatIntervalSummary = (drawsGap: number | null, daysGap: number | null) => {
+  if (drawsGap === null) return '';
+  const drawPart =
+    drawsGap === 0
+      ? 'Sorteio seguinte'
+      : drawsGap === 1
+      ? '1 sorteio depois'
+      : `${drawsGap} sorteios depois`;
+  if (daysGap === null) return drawPart;
+  const dayPart = daysGap === 0 ? 'mesmo dia' : daysGap === 1 ? '1 dia' : `${daysGap} dias`;
+  return `${drawPart} · ${dayPart}`;
+};
+
+const RankingItem = ({
+  st,
+  rank,
+  t,
+  i18n,
+  isSeasonActive,
+  isLeader,
+}: {
+  st: ParticipantStat;
+  rank: number;
+  t: any;
+  i18n: any;
+  isSeasonActive: boolean;
+  isLeader: boolean;
+}) => {
   const [expanded, setExpanded] = useState(false);
-  const isWonToday = st.hasWon && st.daysWithoutWin === 0 && isSeasonActive;
-  const isWonOnLastDay = st.hasWon && st.daysWithoutWin === 0 && !isSeasonActive;
-  const isLongSpell = st.hasWon && st.daysWithoutWin >= 10;
+  const [historyOrder, setHistoryOrder] = useState<'desc' | 'asc'>('desc');
+  const [showAllHistory, setShowAllHistory] = useState(false);
+  const [hoveredTick, setHoveredTick] = useState<DrawParticipationTick | null>(null);
+
+  const isEn = i18n.language?.startsWith('en');
+  const weekdaysFull = isEn ? WEEKDAYS_EN : WEEKDAYS_PT;
+  const weekdaysShort = isEn ? WEEKDAYS_SHORT_EN : WEEKDAYS_SHORT_PT;
+
+  const isWonLatest = st.hasWon && st.drawsWithoutWin === 0;
+  const isLongSpell = st.hasWon && (st.drawsWithoutWin >= 8 || st.daysWithoutWin >= 10);
+
+  const orderedHistory = useMemo(() => {
+    return historyOrder === 'desc' ? st.winHistory : [...st.winHistory].reverse();
+  }, [st.winHistory, historyOrder]);
+
+  const visibleHistory = showAllHistory ? orderedHistory : orderedHistory.slice(0, 6);
+  const hasMoreHistory = orderedHistory.length > 6;
+
+  // Compute weekday readout cleanly
+  const weekdayLabel = useMemo(() => {
+    if (!st.hasWon || st.luckiestDays.length === 0) {
+      return { main: '—', sub: 'Sem vitórias' };
+    }
+    if (st.winsCount === 1) {
+      return {
+        main: weekdaysFull[st.luckiestDays[0]],
+        sub: '1 vitória neste dia',
+      };
+    }
+    if (st.luckiestDayCount === 1) {
+      return {
+        main: 'Distribuído',
+        sub: `${st.winsCount} vitórias em dias distintos`,
+      };
+    }
+    if (st.luckiestDays.length > 1) {
+      const names = st.luckiestDays.map((d) => weekdaysShort[d]).join(' / ');
+      return {
+        main: names,
+        sub: `${st.luckiestDayCount} vitórias em cada`,
+      };
+    }
+    return {
+      main: weekdaysFull[st.luckiestDays[0]],
+      sub: `${st.luckiestDayCount} de ${st.winsCount} vitórias`,
+    };
+  }, [st.hasWon, st.luckiestDays, st.luckiestDayCount, st.winsCount, weekdaysFull, weekdaysShort]);
 
   return (
-    <div className={`bg-[var(--studio-card)] transition-colors rounded-xl border flex flex-col overflow-hidden ${
-      isLeader
-        ? 'border-amber-500/45 bg-amber-500/[0.06]'
-        : 'border-[var(--studio-border)]'
-    } ${!isSeasonActive ? 'opacity-90' : ''}`}>
+    <div
+      className={`bg-[var(--studio-card)] transition-colors rounded-xl border flex flex-col overflow-hidden ${
+        isLeader
+          ? 'border-amber-500/45 bg-amber-500/[0.05]'
+          : 'border-[var(--studio-border)]'
+      }`}
+    >
       <button
         type="button"
-        className="w-full py-3 px-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--studio-card-hover)]/40 transition-colors"
+        className="w-full py-3 px-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--studio-card-hover)]/45 transition-colors"
         onClick={() => setExpanded(!expanded)}
         aria-expanded={expanded}
       >
         <div className="flex items-center gap-3 min-w-0">
-          <div className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono tabular-nums font-bold shrink-0 border ${
-            isLeader ? 'bg-amber-500/20 border-amber-500/40 text-amber-800 dark:text-amber-300' :
-            isWonToday ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-700 dark:text-emerald-300' :
-            isWonOnLastDay ? 'bg-blue-500/15 border-blue-500/35 text-blue-700 dark:text-blue-300' :
-            !st.hasWon ? 'bg-[var(--studio-input)] border-[var(--studio-border)] text-[var(--studio-text-muted)]' :
-            isLongSpell ? 'bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-300' :
-            'bg-[var(--studio-accent-soft)] border-[var(--studio-accent)]/30 text-[var(--studio-accent-fg)]'
-          }`}>
-            {index + 1}º
+          <div
+            className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono tabular-nums font-bold shrink-0 border ${
+              isLeader
+                ? 'bg-amber-500/20 border-amber-500/45 text-amber-800 dark:text-amber-300'
+                : isWonLatest && isSeasonActive
+                ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
+                : !st.hasWon
+                ? 'bg-[var(--studio-input)] border-[var(--studio-border)] text-[var(--studio-text-muted)]'
+                : isLongSpell && isSeasonActive
+                ? 'bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-300'
+                : 'bg-[var(--studio-accent-soft)] border-[var(--studio-accent)]/30 text-[var(--studio-accent-fg)]'
+            }`}
+          >
+            {rank}º
           </div>
 
           <div className="flex flex-col min-w-0">
             <div className="flex items-center gap-1.5 min-w-0">
-              <span className={`font-semibold text-sm leading-tight truncate ${isLeader ? 'text-amber-800 dark:text-amber-200' : 'text-[var(--studio-text)]'}`}>
+              <span
+                className={`font-semibold text-sm leading-tight truncate ${
+                  isLeader ? 'text-amber-800 dark:text-amber-200' : 'text-[var(--studio-text)]'
+                }`}
+              >
                 {st.name}
               </span>
-              {isLeader && (
-                <Crown size={14} className="text-amber-600 dark:text-amber-400 shrink-0" />
+              {isLeader && <Crown size={14} className="text-amber-600 dark:text-amber-400 shrink-0" />}
+              {st.grandWinsCount > 0 && (
+                <span className="text-[11px] font-medium text-amber-700 dark:text-amber-400 shrink-0 hidden sm:inline">
+                  · {st.grandWinsCount}x Campeão
+                </span>
               )}
             </div>
 
             <p className="text-xs text-[var(--studio-text-muted)] mt-0.5 truncate">
               {isSeasonActive && (
                 <>
-                  <span className={st.isOnWheel ? 'text-emerald-700 dark:text-emerald-400 font-medium' : 'text-[var(--studio-text-muted)]'}>
+                  <span
+                    className={
+                      st.isOnWheel
+                        ? 'text-emerald-700 dark:text-emerald-400 font-medium'
+                        : 'text-[var(--studio-text-muted)]'
+                    }
+                  >
                     {st.isOnWheel ? t('resultsModal.drySpell.activeOnWheel') : t('resultsModal.drySpell.inactive')}
                   </span>
-                  <span className="mx-1.5" aria-hidden="true">·</span>
+                  <span className="mx-1.5" aria-hidden="true">
+                    ·
+                  </span>
                 </>
               )}
               <span className="font-mono tabular-nums">
                 {st.hasWon && st.lastWinTimestamp
-                  ? t('resultsModal.drySpell.lastWinDate', { date: new Date(st.lastWinTimestamp).toLocaleDateString(i18n.language) })
-                  : st.firstSeenTimestamp
-                  ? t('resultsModal.drySpell.firstSeen', { date: new Date(st.firstSeenTimestamp).toLocaleDateString(i18n.language) })
+                  ? `${t('resultsModal.drySpell.lastWinDate', {
+                      date: new Date(st.lastWinTimestamp).toLocaleDateString(i18n.language),
+                    })}${st.lastWinDrawNumber ? ` (#${st.lastWinDrawNumber})` : ''}`
+                  : st.hasWon && st.lastWinDrawNumber
+                  ? `Última vitória no sorteio #${st.lastWinDrawNumber}`
+                  : st.totalDraws > 0
+                  ? `${t('resultsModal.drySpell.neverWon')} (${st.totalDraws} sort.)`
                   : t('resultsModal.drySpell.neverWon')}
               </span>
             </p>
           </div>
         </div>
 
-        {/* Counter & Status */}
+        {/* Right: Wins, Share & Dry Spell / Streak Readout */}
         <div className="shrink-0 flex items-center gap-3">
-          <div className="text-right">
-            <span className={`text-xs font-semibold block font-mono tabular-nums ${isLeader ? 'text-amber-700 dark:text-amber-300' : 'text-[var(--studio-text)]'}`}>
-              {st.winsCount} {st.winsCount === 1 ? t('resultsModal.ranking.win') : t('resultsModal.ranking.wins')}
-            </span>
-            {isLeader && (
-              <span className="text-[10px] uppercase tracking-wider text-amber-700 dark:text-amber-400/90 font-semibold hidden sm:block">
-                {!isSeasonActive ? 'Campeão' : 'Líder'}
+          <div className="text-right min-w-[72px]">
+            <div className="flex items-baseline justify-end gap-1.5">
+              <span
+                className={`text-xs sm:text-sm font-semibold font-mono tabular-nums ${
+                  isLeader ? 'text-amber-700 dark:text-amber-300' : 'text-[var(--studio-text)]'
+                }`}
+              >
+                {st.winsCount} {st.winsCount === 1 ? t('resultsModal.ranking.win') : t('resultsModal.ranking.wins')}
               </span>
-            )}
+            </div>
+            <div className="flex items-center justify-end gap-1.5 mt-0.5">
+              {st.totalDraws > 0 && (
+                <span className="text-[11px] font-mono tabular-nums text-[var(--studio-text-muted)]">
+                  {st.winRate.toFixed(1)}%
+                </span>
+              )}
+              {isLeader && (
+                <span className="text-[10px] uppercase tracking-wider text-amber-700 dark:text-amber-400 font-semibold hidden sm:inline">
+                  · {!isSeasonActive ? 'Campeão' : 'Líder'}
+                </span>
+              )}
+            </div>
           </div>
 
           {isSeasonActive && (
-            <div className={`px-2 py-1 rounded-md border text-[11px] flex items-center gap-1 font-mono tabular-nums ${
-              isWonToday
-                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35 font-semibold'
-                : !st.hasWon
-                ? 'bg-[var(--studio-input)] text-[var(--studio-text-muted)] border-[var(--studio-border)]'
-                : st.daysWithoutWin > 7
-                ? 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30 font-semibold'
-                : 'bg-[var(--studio-input)] text-[var(--studio-text-secondary)] border-[var(--studio-border)]'
-            }`}>
-              {isWonToday ? (
-                t('resultsModal.drySpell.wonToday')
+            <div
+              className={`hidden xs:flex sm:flex px-2.5 py-1 rounded-md border text-[11px] items-center gap-1 font-mono tabular-nums whitespace-nowrap ${
+                st.currentStreak >= 2
+                  ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/40 font-semibold'
+                  : isWonLatest
+                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35 font-semibold'
+                  : !st.hasWon
+                  ? 'bg-[var(--studio-input)] text-[var(--studio-text-muted)] border-[var(--studio-border)]'
+                  : isLongSpell
+                  ? 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30 font-semibold'
+                  : 'bg-[var(--studio-input)] text-[var(--studio-text-secondary)] border-[var(--studio-border)]'
+              }`}
+              title={
+                st.hasWon
+                  ? isWonLatest
+                    ? 'Venceu o sorteio mais recente'
+                    : `${st.drawsWithoutWin} sorteio(s) e ${st.daysWithoutWin} dia(s) sem vencer`
+                  : 'Sem vitórias neste período'
+              }
+            >
+              {st.currentStreak >= 2 ? (
+                <>
+                  <Zap size={11} />
+                  <span>{st.currentStreak} seguidas</span>
+                </>
+              ) : isWonLatest ? (
+                <span>Último sorteio</span>
               ) : st.hasWon ? (
                 <>
                   <Clock size={11} />
-                  {st.daysWithoutWin}d
+                  <span>
+                    {st.drawsWithoutWin} sort. · {st.daysWithoutWin}d
+                  </span>
                 </>
               ) : (
-                "0 vit."
+                <span>0 vit.</span>
               )}
             </div>
           )}
@@ -123,87 +254,334 @@ const RankingItem = ({ st, index, t, i18n, isSeasonActive, isLeader }: { st: Par
       </button>
 
       {expanded && (
-        <div className="px-3.5 pb-3.5 pt-3 border-t border-[var(--studio-border)] bg-[var(--studio-surface-elevated)]">
-          <div className="flex flex-col gap-3">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {isSeasonActive && st.hasWon && st.drawsWithoutWin > 0 && (
-                <div className="bg-[var(--studio-card)] border border-[var(--studio-border)] rounded-lg p-2.5 flex flex-col justify-center">
-                  <span className="text-[10px] text-[var(--studio-text-muted)] uppercase tracking-wider font-semibold mb-0.5">Jejum Atual (Sorteios)</span>
-                  <span className="text-sm text-[var(--studio-text)] font-mono tabular-nums font-medium">{st.drawsWithoutWin} {t('resultsModal.drySpell.drawsCount', { count: st.drawsWithoutWin }).split(' ')[1] || 'vezes'}</span>
-                </div>
-              )}
-              {isSeasonActive && st.hasWon && st.maxDaysWithoutWin !== undefined && st.maxDaysWithoutWin > 0 && (
-                <div className="bg-[var(--studio-card)] border border-[var(--studio-border)] rounded-lg p-2.5 flex flex-col justify-center">
-                  <span className="text-[10px] text-[var(--studio-text-muted)] uppercase tracking-wider font-semibold mb-0.5">Jejum Recorde (Dias)</span>
-                  <span className="text-sm text-[var(--studio-text)] font-mono tabular-nums font-medium">{st.maxDaysWithoutWin} {t('resultsModal.drySpell.daysWithoutWin', { count: st.maxDaysWithoutWin }).split(' ')[1] || 'dias'}</span>
-                </div>
-              )}
-              {isSeasonActive && st.hasWon && st.maxDrawsWithoutWin !== undefined && st.maxDrawsWithoutWin > 0 && (
-                <div className="bg-[var(--studio-card)] border border-[var(--studio-border)] rounded-lg p-2.5 flex flex-col justify-center">
-                  <span className="text-[10px] text-[var(--studio-text-muted)] uppercase tracking-wider font-semibold mb-0.5">Jejum Recorde (Sorteios)</span>
-                  <span className="text-sm text-[var(--studio-text)] font-mono tabular-nums font-medium">{st.maxDrawsWithoutWin} {t('resultsModal.drySpell.drawsCount', { count: st.maxDrawsWithoutWin }).split(' ')[1] || 'vezes'}</span>
-                </div>
-              )}
-              {st.avgDaysBetweenWins !== null && st.avgDaysBetweenWins > 0 && (
-                <div className="bg-[var(--studio-card)] border border-[var(--studio-border)] rounded-lg p-2.5 flex flex-col justify-center">
-                  <span className="text-[10px] text-[var(--studio-text-muted)] uppercase tracking-wider font-semibold mb-0.5">Tempo Médio p/ Vitória</span>
-                  <span className="text-sm text-[var(--studio-text)] font-mono tabular-nums font-medium">{st.avgDaysBetweenWins} {t('resultsModal.drySpell.daysWithoutWin', { count: Math.ceil(st.avgDaysBetweenWins) }).split(' ')[1] || 'dias'}</span>
-                </div>
-              )}
-              {st.winRate !== undefined && st.winRate > 0 && (
-                <div className="bg-[var(--studio-card)] border border-[var(--studio-border)] rounded-lg p-2.5 flex flex-col justify-center">
-                  <span className="text-[10px] text-[var(--studio-text-muted)] uppercase tracking-wider font-semibold mb-0.5">Taxa de Vitória</span>
-                  <span className="text-sm text-emerald-700 dark:text-emerald-400 font-mono tabular-nums font-semibold">{st.winRate}%</span>
-                </div>
-              )}
-              {st.luckiestDayOfWeek !== undefined && st.luckiestDayOfWeek !== null && (
-                <div className="bg-[var(--studio-card)] border border-[var(--studio-border)] rounded-lg p-2.5 flex flex-col justify-center">
-                  <span className="text-[10px] text-[var(--studio-text-muted)] uppercase tracking-wider font-semibold mb-0.5">Dia + Sortudo</span>
-                  <span className="text-sm text-[var(--studio-text)] font-medium">
-                    {i18n.language === 'en'
-                      ? ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][st.luckiestDayOfWeek]
-                      : ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'][st.luckiestDayOfWeek]}
+        <div className="px-3.5 pb-4 pt-3.5 border-t border-[var(--studio-border)] bg-[var(--studio-surface-elevated)] flex flex-col gap-4">
+          {/* 6-cell hairline metrics grid (no nested card-in-card borders) */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-px bg-[var(--studio-border)] rounded-xl overflow-hidden border border-[var(--studio-border)]">
+            {/* 1. Share / Participação */}
+            <div className="bg-[var(--studio-card)] p-3 flex flex-col justify-between">
+              <span className="text-[11px] text-[var(--studio-text-muted)] font-medium">
+                Participação nas Vitórias
+              </span>
+              <span className="text-base font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400 mt-1">
+                {st.winRate.toFixed(1)}%
+              </span>
+              <span className="text-[11px] text-[var(--studio-text-muted)] font-mono tabular-nums mt-0.5">
+                {st.winsCount} de {st.totalDraws} {st.totalDraws === 1 ? 'sorteio' : 'sorteios'}
+              </span>
+            </div>
+
+            {/* 2. Jejum Atual */}
+            <div className="bg-[var(--studio-card)] p-3 flex flex-col justify-between">
+              <span className="text-[11px] text-[var(--studio-text-muted)] font-medium">
+                {isSeasonActive ? 'Jejum Atual' : 'Final da Temporada'}
+              </span>
+              <span className="text-base font-mono tabular-nums font-semibold text-[var(--studio-text)] mt-1">
+                {!st.hasWon
+                  ? `${st.totalDraws} sort.`
+                  : st.drawsWithoutWin === 0
+                  ? 'Em dia'
+                  : `${st.drawsWithoutWin} sort.`}
+              </span>
+              <span className="text-[11px] text-[var(--studio-text-muted)] font-mono tabular-nums mt-0.5">
+                {!st.hasWon
+                  ? 'Nenhuma vitória ainda'
+                  : st.drawsWithoutWin === 0
+                  ? st.daysWithoutWin === 0
+                    ? 'Venceu o último sorteio'
+                    : `Último sorteio (${st.daysWithoutWin}d)`
+                  : `${st.daysWithoutWin} ${st.daysWithoutWin === 1 ? 'dia' : 'dias'} desde a última`}
+              </span>
+            </div>
+
+            {/* 3. Jejum Recorde */}
+            <div className="bg-[var(--studio-card)] p-3 flex flex-col justify-between">
+              <span className="text-[11px] text-[var(--studio-text-muted)] font-medium">
+                Maior Jejum (Recorde)
+              </span>
+              <span className="text-base font-mono tabular-nums font-semibold text-[var(--studio-text)] mt-1">
+                {st.hasWon ? `${st.maxDrawsWithoutWin} sort.` : '—'}
+              </span>
+              <span className="text-[11px] text-[var(--studio-text-muted)] font-mono tabular-nums mt-0.5">
+                {st.hasWon
+                  ? `Máximo de ${st.maxDaysWithoutWin} ${st.maxDaysWithoutWin === 1 ? 'dia' : 'dias'}`
+                  : 'Sem histórico'}
+              </span>
+            </div>
+
+            {/* 4. Sequência de Vitórias */}
+            <div className="bg-[var(--studio-card)] p-3 flex flex-col justify-between">
+              <span className="text-[11px] text-[var(--studio-text-muted)] font-medium">
+                Sequência de Vitórias
+              </span>
+              <span
+                className={`text-base font-mono tabular-nums font-semibold mt-1 ${
+                  st.maxStreak >= 2 ? 'text-amber-700 dark:text-amber-300' : 'text-[var(--studio-text)]'
+                }`}
+              >
+                {st.hasWon
+                  ? st.maxStreak >= 2
+                    ? `${st.maxStreak} seguidas`
+                    : '1 vitória'
+                  : '0'}
+              </span>
+              <span className="text-[11px] text-[var(--studio-text-muted)] mt-0.5">
+                {!st.hasWon
+                  ? 'Sem sequência'
+                  : st.currentStreak >= 2
+                  ? `Ativa agora: ${st.currentStreak} seguidas`
+                  : st.maxStreak >= 2
+                  ? 'Maior sequência consecutiva'
+                  : 'Sem vitórias seguidas'}
+              </span>
+            </div>
+
+            {/* 5. Ritmo / Frequência Média */}
+            <div className="bg-[var(--studio-card)] p-3 flex flex-col justify-between">
+              <span className="text-[11px] text-[var(--studio-text-muted)] font-medium">
+                Ritmo Entre Vitórias
+              </span>
+              <span className="text-base font-mono tabular-nums font-semibold text-[var(--studio-text)] mt-1">
+                {st.avgDrawsBetweenWins !== null
+                  ? `A cada ${st.avgDrawsBetweenWins} sort.`
+                  : st.hasWon && st.firstWinDrawNumber
+                  ? `Sorteio #${st.firstWinDrawNumber}`
+                  : '—'}
+              </span>
+              <span className="text-[11px] text-[var(--studio-text-muted)] font-mono tabular-nums mt-0.5">
+                {st.avgDrawsBetweenWins !== null
+                  ? st.avgDaysBetweenWins !== null
+                    ? `Média de ${st.avgDaysBetweenWins} ${st.avgDaysBetweenWins === 1 ? 'dia' : 'dias'}`
+                    : 'Média entre vitórias'
+                  : st.hasWon
+                  ? '1 vitória registrada'
+                  : 'Requer 1ª vitória'}
+              </span>
+            </div>
+
+            {/* 6. Dia + Forte */}
+            <div className="bg-[var(--studio-card)] p-3 flex flex-col justify-between">
+              <span className="text-[11px] text-[var(--studio-text-muted)] font-medium">
+                Dia Mais Forte
+              </span>
+              <span className="text-base font-semibold text-[var(--studio-text)] mt-1 truncate">
+                {weekdayLabel.main}
+              </span>
+              <span className="text-[11px] text-[var(--studio-text-muted)] mt-0.5 truncate">
+                {weekdayLabel.sub}
+              </span>
+            </div>
+          </div>
+
+          {/* Season Draw Participation Strip */}
+          {st.participationTimeline.length > 0 && (
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--studio-text-muted)]">
+                <span className="font-medium text-[var(--studio-text-secondary)]">
+                  Presença nos {st.totalDraws} sorteios do período
+                </span>
+                <span className="font-mono tabular-nums truncate">
+                  {hoveredTick ? (
+                    <span className={hoveredTick.won ? 'text-emerald-700 dark:text-emerald-400 font-semibold' : ''}>
+                      #{hoveredTick.drawNumber}
+                      {hoveredTick.timestamp
+                        ? ` · ${new Date(hoveredTick.timestamp).toLocaleDateString(i18n.language, {
+                            day: '2-digit',
+                            month: '2-digit',
+                          })}`
+                        : ''}
+                      {hoveredTick.won ? ' · Venceu' : ' · Não sorteado'}
+                    </span>
+                  ) : (
+                    `#1 → #${st.totalDraws}`
+                  )}
+                </span>
+              </div>
+
+              <div
+                className="flex items-end gap-[2px] h-5 w-full overflow-x-auto no-scrollbar py-0.5"
+                onMouseLeave={() => setHoveredTick(null)}
+              >
+                {st.participationTimeline.map((tick) => {
+                  const dateTip = tick.timestamp
+                    ? ` · ${new Date(tick.timestamp).toLocaleDateString(i18n.language)}`
+                    : '';
+                  const statusTip = tick.won
+                    ? tick.type === 'grand_winner'
+                      ? 'Grande Campeão!'
+                      : 'Venceu!'
+                    : 'Não sorteado';
+                  return (
+                    <div
+                      key={tick.drawId + '-' + tick.drawNumber}
+                      onMouseEnter={() => setHoveredTick(tick)}
+                      title={`Sorteio #${tick.drawNumber}${dateTip} · ${statusTip}`}
+                      className={`flex-1 min-w-[4px] max-w-[16px] rounded-[2px] transition-transform cursor-default ${
+                        tick.won
+                          ? tick.type === 'grand_winner'
+                            ? 'h-4 bg-amber-500 dark:bg-amber-400'
+                            : 'h-4 bg-emerald-500 dark:bg-emerald-400'
+                          : 'h-1.5 bg-[var(--studio-border-strong)]/60 hover:bg-[var(--studio-text-muted)]'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Structured Victory History Timeline */}
+          <div className="pt-1 border-t border-[var(--studio-border)]">
+            <div className="flex items-center justify-between gap-2 mb-3 pt-2">
+              <div className="flex items-center gap-2">
+                <History size={14} className="text-[var(--studio-text-muted)]" />
+                <p className="text-xs font-semibold text-[var(--studio-text)]">
+                  Histórico de vitórias
+                  <span className="ml-1.5 font-mono tabular-nums text-[var(--studio-text-muted)] font-normal">
+                    ({st.winsCount})
                   </span>
-                </div>
+                </p>
+              </div>
+
+              {st.winHistory.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setHistoryOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
+                  className="text-[11px] font-medium text-[var(--studio-text-secondary)] hover:text-[var(--studio-text)] flex items-center gap-1 px-2 py-1 rounded-md bg-[var(--studio-card)] border border-[var(--studio-border)] transition-colors whitespace-nowrap"
+                >
+                  {historyOrder === 'desc' ? <ArrowDown size={12} /> : <ArrowUp size={12} />}
+                  <span>{historyOrder === 'desc' ? 'Mais recentes' : 'Mais antigas'}</span>
+                </button>
               )}
             </div>
 
-            <div>
-              <p className="text-xs font-semibold text-[var(--studio-text-secondary)] mb-2">Histórico de vitórias:</p>
-              {st.winTimestamps && st.winTimestamps.length > 0 ? (
-                <div className="flex flex-wrap items-center gap-y-2.5">
-                  {st.winTimestamps.map((ts: number, idx: number) => {
-                    const isLast = idx === st.winTimestamps.length - 1;
-                    let diffText = "";
-                    if (!isLast) {
-                      const prevTs = st.winTimestamps[idx + 1];
-                      const diffMs = ts - prevTs;
-                      diffText = formatTimeDiff(diffMs);
-                    }
+            {st.winHistory.length > 0 ? (
+              <div className="flex flex-col">
+                <div className="relative pl-5 space-y-2.5">
+                  {/* Continuous vertical timeline rail */}
+                  <div
+                    className="absolute left-[6px] top-2 bottom-2 w-px bg-[var(--studio-border-strong)]"
+                    aria-hidden="true"
+                  />
+
+                  {visibleHistory.map((ev, idx) => {
+                    const { date, time } = formatDateTimeParts(ev.timestamp, i18n.language);
+                    const isLatest = ev.winOrdinal === st.winsCount;
+                    const isFirst = ev.winOrdinal === 1 && st.winsCount > 1;
+                    const isGrand = ev.type === 'grand_winner';
+                    const isConsecutive = ev.drawsSincePreviousWin === 0;
+
+                    // Interval annotation shown below this item in desc, or above in asc
+                    const intervalText =
+                      ev.drawsSincePreviousWin !== null
+                        ? formatIntervalSummary(ev.drawsSincePreviousWin, ev.daysSincePreviousWin)
+                        : null;
+
                     return (
-                      <React.Fragment key={idx}>
+                      <div key={ev.drawId + '-' + ev.drawNumber} className="relative">
+                        {/* Timeline node */}
                         <span
-                          title={new Date(ts).toLocaleString(i18n.language)}
-                          className="text-xs font-mono tabular-nums px-2 py-1 rounded-md bg-[var(--studio-card)] text-[var(--studio-text)] border border-[var(--studio-border)]"
-                        >
-                          {new Date(ts).toLocaleDateString(i18n.language, { day: '2-digit', month: '2-digit', year: '2-digit' })}
-                        </span>
-                        {!isLast && (
-                          <div className="flex flex-col items-center mx-2">
-                            <span className="text-[10px] font-mono tabular-nums text-[var(--studio-text-muted)] leading-none mb-1" title="Diferença">{diffText}</span>
-                            <div className="h-[1px] w-7 bg-[var(--studio-border-strong)]" />
+                          className={`absolute -left-[18px] top-1.5 w-2.5 h-2.5 rounded-full ring-2 ring-[var(--studio-surface-elevated)] ${
+                            isGrand
+                              ? 'bg-amber-500'
+                              : isLatest
+                              ? 'bg-emerald-500'
+                              : 'bg-[var(--studio-accent-fg)]'
+                          }`}
+                          aria-hidden="true"
+                        />
+
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs">
+                          <div className="flex items-center flex-wrap gap-1.5 min-w-0">
+                            <span className="font-mono tabular-nums font-semibold text-[var(--studio-text)]">
+                              {ev.winOrdinal}ª vitória
+                            </span>
+                            <span className="text-[var(--studio-text-muted)]" aria-hidden="true">
+                              ·
+                            </span>
+                            <span className="font-mono tabular-nums text-[var(--studio-text-secondary)]">
+                              Sorteio #{ev.drawNumber}
+                            </span>
+
+                            {isGrand && (
+                              <>
+                                <span className="text-[var(--studio-text-muted)]" aria-hidden="true">
+                                  ·
+                                </span>
+                                <span className="text-amber-700 dark:text-amber-400 font-semibold">
+                                  Grande Campeão
+                                </span>
+                              </>
+                            )}
+                            {isLatest && (
+                              <>
+                                <span className="text-[var(--studio-text-muted)]" aria-hidden="true">
+                                  ·
+                                </span>
+                                <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                                  Última
+                                </span>
+                              </>
+                            )}
+                            {isFirst && (
+                              <>
+                                <span className="text-[var(--studio-text-muted)]" aria-hidden="true">
+                                  ·
+                                </span>
+                                <span className="text-[var(--studio-text-muted)]">Estreia</span>
+                              </>
+                            )}
                           </div>
+
+                          <span className="font-mono tabular-nums text-[11px] text-[var(--studio-text-muted)] shrink-0">
+                            {date}
+                            {time ? ` · ${time}` : ''}
+                          </span>
+                        </div>
+
+                        {intervalText && idx < visibleHistory.length - 1 && historyOrder === 'desc' && (
+                          <p
+                            className={`text-[11px] font-mono tabular-nums mt-1 ${
+                              isConsecutive
+                                ? 'text-amber-700 dark:text-amber-400 font-medium'
+                                : 'text-[var(--studio-text-muted)]'
+                            }`}
+                          >
+                            ↳ {intervalText}
+                          </p>
                         )}
-                      </React.Fragment>
+                        {intervalText && historyOrder === 'asc' && (
+                          <p
+                            className={`text-[11px] font-mono tabular-nums mt-0.5 ${
+                              isConsecutive
+                                ? 'text-amber-700 dark:text-amber-400 font-medium'
+                                : 'text-[var(--studio-text-muted)]'
+                            }`}
+                          >
+                            ↑ {intervalText}
+                          </p>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
-              ) : (
-                <p className="text-xs text-[var(--studio-text-muted)]">
-                  Nenhuma vitória registrada.
-                </p>
-              )}
-            </div>
+
+                {hasMoreHistory && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllHistory((prev) => !prev)}
+                    className="mt-3 self-start text-xs font-medium text-[var(--studio-accent-fg)] hover:opacity-80 transition-opacity"
+                  >
+                    {showAllHistory
+                      ? 'Mostrar menos'
+                      : `Ver todas as ${orderedHistory.length} vitórias (+${orderedHistory.length - 6})`}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-[var(--studio-text-muted)]">
+                Nenhuma vitória registrada neste período.
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -276,12 +654,12 @@ export const ResultsModal = () => {
   const [isFilterCollapsed, setIsFilterCollapsed] = useState(true);
 
   const [drySpellSearch, setDrySpellSearch] = useState('');
-  const [drySpellSort, setDrySpellSort] = useState<'current_spell' | 'record_spell' | 'wins' | 'name'>('wins');
+  const [drySpellSort, setDrySpellSort] = useState<'wins' | 'current_spell' | 'record_spell' | 'max_streak' | 'name'>('wins');
   const [drySpellOrder, setDrySpellOrder] = useState<'asc' | 'desc'>('desc');
   const [drySpellOnlyOnWheel, setDrySpellOnlyOnWheel] = useState(false);
 
   useEffect(() => {
-    if (isSeasonFinished && (drySpellSort === 'current_spell' || drySpellSort === 'record_spell')) {
+    if (isSeasonFinished && drySpellSort === 'current_spell') {
       setDrySpellSort('wins');
     }
   }, [isSeasonFinished, drySpellSort]);
@@ -334,49 +712,92 @@ export const ResultsModal = () => {
         refTimestamp = s.endDate;
       }
     }
+    if (filterMode === 'date' && customEndDate) {
+      const parts = customEndDate.split('-').map(Number);
+      if (parts.length === 3) {
+        const endOfCustom = new Date(parts[0], parts[1] - 1, parts[2], 23, 59, 59, 999).getTime();
+        refTimestamp = refTimestamp !== undefined ? Math.min(refTimestamp, endOfCustom) : endOfCustom;
+      }
+    } else if (filterMode === 'draw' && customEndDraw && filteredResults.length > 0) {
+      const endNum = parseInt(customEndDraw, 10);
+      if (!isNaN(endNum) && endNum < filteredBySeason.length) {
+        const timestamps = filteredResults.map(r => r.timestamp).filter((t): t is number => !!t && t > 0);
+        if (timestamps.length > 0) {
+          const maxFilteredTs = Math.max(...timestamps);
+          refTimestamp = refTimestamp !== undefined ? Math.min(refTimestamp, maxFilteredTs) : maxFilteredTs;
+        }
+      }
+    }
     return getParticipantStats(items, filteredResults, refTimestamp, isSeasonFinished)
       .sort(compareParticipantsByWins);
-  }, [items, filteredResults, selectedSeasonId, seasons, isSeasonFinished]);
+  }, [items, filteredResults, filteredBySeason.length, selectedSeasonId, seasons, isSeasonFinished, filterMode, customEndDate, customEndDraw]);
+
+  // True classification rank map (1-based) independent of search or alternative sort orders
+  const classificationRankMap = useMemo(() => {
+    const map = new Map<string, number>();
+    allParticipantStats.forEach((p, idx) => {
+      map.set(p.name.toLowerCase(), idx + 1);
+    });
+    return map;
+  }, [allParticipantStats]);
+
+  const scopedRankingStats = useMemo(() => {
+    if (!isSeasonFinished && drySpellOnlyOnWheel) {
+      return allParticipantStats.filter(p => p.isOnWheel);
+    }
+    return allParticipantStats;
+  }, [allParticipantStats, drySpellOnlyOnWheel, isSeasonFinished]);
+
+  const leaderParticipant = useMemo(() => {
+    const top = scopedRankingStats.find(p => p.winsCount > 0);
+    return top || null;
+  }, [scopedRankingStats]);
 
   const longestDrySpellParticipant = useMemo(() => {
-    let list = allParticipantStats.filter(p => p.hasWon && p.winsCount > 0);
-    if (!isSeasonFinished && drySpellOnlyOnWheel) {
-      list = list.filter(p => p.isOnWheel);
-    }
+    const list = scopedRankingStats.filter(p => p.hasWon && p.winsCount > 0);
     if (list.length === 0) return null;
     return [...list].sort((a, b) => {
-      if (b.daysWithoutWin !== a.daysWithoutWin) {
-        return b.daysWithoutWin - a.daysWithoutWin;
+      if (b.drawsWithoutWin !== a.drawsWithoutWin) {
+        return b.drawsWithoutWin - a.drawsWithoutWin;
       }
-      return b.drawsWithoutWin - a.drawsWithoutWin;
+      return b.daysWithoutWin - a.daysWithoutWin;
     })[0];
-  }, [allParticipantStats, drySpellOnlyOnWheel, isSeasonFinished]);
+  }, [scopedRankingStats]);
 
-  const averageDrySpell = useMemo(() => {
-    let list = allParticipantStats;
-    if (!isSeasonFinished && drySpellOnlyOnWheel) {
-      list = list.filter(p => p.isOnWheel);
-    }
-    const winners = list.filter(s => s.hasWon);
-    if (winners.length === 0) return 0;
-    const sum = winners.reduce((acc, curr) => acc + curr.daysWithoutWin, 0);
-    return Math.round((sum / winners.length) * 10) / 10;
-  }, [allParticipantStats, drySpellOnlyOnWheel, isSeasonFinished]);
+  const topStreakParticipant = useMemo(() => {
+    const list = scopedRankingStats.filter(p => p.hasWon && p.maxStreak > 0);
+    if (list.length === 0) return null;
+    return [...list].sort((a, b) => {
+      if (b.maxStreak !== a.maxStreak) return b.maxStreak - a.maxStreak;
+      return b.winsCount - a.winsCount;
+    })[0];
+  }, [scopedRankingStats]);
+
+  const recordDrySpellParticipant = useMemo(() => {
+    const list = scopedRankingStats.filter(p => p.hasWon);
+    if (list.length === 0) return null;
+    return [...list].sort((a, b) => {
+      if (b.maxDrawsWithoutWin !== a.maxDrawsWithoutWin) {
+        return b.maxDrawsWithoutWin - a.maxDrawsWithoutWin;
+      }
+      return b.maxDaysWithoutWin - a.maxDaysWithoutWin;
+    })[0];
+  }, [scopedRankingStats]);
+
+  const winnersCountInScope = useMemo(() => {
+    return scopedRankingStats.filter(s => s.hasWon).length;
+  }, [scopedRankingStats]);
 
   const neverWonCount = useMemo(() => {
-    let list = allParticipantStats;
-    if (!isSeasonFinished && drySpellOnlyOnWheel) {
-      list = list.filter(p => p.isOnWheel);
-    }
-    return list.filter(s => !s.hasWon).length;
-  }, [allParticipantStats, drySpellOnlyOnWheel, isSeasonFinished]);
+    return scopedRankingStats.filter(s => !s.hasWon).length;
+  }, [scopedRankingStats]);
+
+  const totalValidDraws = useMemo(() => {
+    return allParticipantStats[0]?.totalDraws ?? filteredResults.filter(r => r.type === 'winner' || r.type === 'grand_winner' || !r.type).length;
+  }, [allParticipantStats, filteredResults]);
 
   const filteredDrySpellList = useMemo(() => {
-    let list = [...allParticipantStats];
-
-    if (!isSeasonFinished && drySpellOnlyOnWheel) {
-      list = list.filter(p => p.isOnWheel);
-    }
+    let list = [...scopedRankingStats];
 
     if (drySpellSearch.trim()) {
       const q = drySpellSearch.toLowerCase().trim();
@@ -389,7 +810,7 @@ export const ResultsModal = () => {
         return drySpellOrder === 'desc' ? res : -res;
       }
 
-      if (drySpellSort === 'current_spell' || drySpellSort === 'record_spell') {
+      if (drySpellSort === 'current_spell' || drySpellSort === 'record_spell' || drySpellSort === 'max_streak') {
         if (a.hasWon !== b.hasWon) {
           return a.hasWon ? -1 : 1;
         }
@@ -400,11 +821,14 @@ export const ResultsModal = () => {
 
       let comp = 0;
       if (drySpellSort === 'current_spell') {
-        comp = a.daysWithoutWin - b.daysWithoutWin;
-        if (comp === 0) comp = a.drawsWithoutWin - b.drawsWithoutWin;
-      } else if (drySpellSort === 'record_spell') {
-        comp = a.maxDaysWithoutWin - b.maxDaysWithoutWin;
+        comp = a.drawsWithoutWin - b.drawsWithoutWin;
         if (comp === 0) comp = a.daysWithoutWin - b.daysWithoutWin;
+      } else if (drySpellSort === 'record_spell') {
+        comp = a.maxDrawsWithoutWin - b.maxDrawsWithoutWin;
+        if (comp === 0) comp = a.maxDaysWithoutWin - b.maxDaysWithoutWin;
+      } else if (drySpellSort === 'max_streak') {
+        comp = a.maxStreak - b.maxStreak;
+        if (comp === 0) comp = a.winsCount - b.winsCount;
       } else if (drySpellSort === 'name') {
         comp = a.name.localeCompare(b.name);
       }
@@ -413,7 +837,7 @@ export const ResultsModal = () => {
     });
 
     return list;
-  }, [allParticipantStats, drySpellSearch, drySpellSort, drySpellOnlyOnWheel, drySpellOrder, isSeasonFinished]);
+  }, [scopedRankingStats, drySpellSearch, drySpellSort, drySpellOrder]);
 
   const exportResults = () => {
     if (filteredBySeason.length === 0) return;
@@ -648,7 +1072,7 @@ export const ResultsModal = () => {
       aria-label={t('resultsModal.title')}
     >
       <div
-        className="w-full max-w-3xl max-h-[90vh] sm:max-h-[86vh] bg-[var(--studio-surface)] border border-[var(--studio-border-strong)] text-[var(--studio-text)] rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-4xl max-h-[90vh] sm:max-h-[86vh] bg-[var(--studio-surface)] border border-[var(--studio-border-strong)] text-[var(--studio-text)] rounded-2xl shadow-2xl flex flex-col overflow-hidden"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
@@ -1005,80 +1429,126 @@ export const ResultsModal = () => {
 
           {activeTab === 'ranking' && (
             <div className="flex flex-col gap-3">
-              {/* Summary Header Cards */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 shrink-0">
+              {/* Summary Header Strip (4 clean KPIs) */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0">
+                {/* 1. Leader / Champion */}
+                <div className="bg-amber-500/[0.08] border border-amber-500/35 rounded-xl px-3 py-2.5 flex items-center gap-2.5">
+                  <div className="p-1.5 bg-amber-500/15 rounded-lg border border-amber-500/30 text-amber-600 dark:text-amber-400 shrink-0">
+                    <Crown size={15} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11px] text-amber-800 dark:text-amber-300/90 font-medium truncate">
+                      {isSeasonFinished ? 'Campeão' : 'Líder Atual'}
+                    </p>
+                    <p className="text-sm font-semibold text-[var(--studio-text)] truncate">
+                      {leaderParticipant ? leaderParticipant.name : '-'}
+                    </p>
+                    <p className="text-[11px] text-amber-800/90 dark:text-amber-300/80 font-mono tabular-nums truncate">
+                      {leaderParticipant
+                        ? `${leaderParticipant.winsCount} vit. · ${leaderParticipant.winRate.toFixed(1)}%`
+                        : 'Sem vitórias'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* 2. Total Draws & Coverage */}
+                <div className="bg-[var(--studio-card)] border border-[var(--studio-border)] rounded-xl px-3 py-2.5 flex items-center gap-2.5">
+                  <div className="p-1.5 bg-[var(--studio-accent-soft)] rounded-lg border border-[var(--studio-accent)]/25 text-[var(--studio-accent-fg)] shrink-0">
+                    <Trophy size={15} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11px] text-[var(--studio-text-muted)] font-medium truncate">
+                      Sorteios Realizados
+                    </p>
+                    <p className="text-sm font-semibold text-[var(--studio-text)] font-mono tabular-nums truncate">
+                      {totalValidDraws} {totalValidDraws === 1 ? 'sorteio' : 'sorteios'}
+                    </p>
+                    <p className="text-[11px] text-[var(--studio-text-muted)] font-mono tabular-nums truncate">
+                      {winnersCountInScope} de {scopedRankingStats.length} venceram
+                    </p>
+                  </div>
+                </div>
+
+                {/* 3. Longest Current Dry Spell (Active) or Best Streak (Finished) */}
                 {isSeasonFinished ? (
-                  <>
-                    <div className="bg-amber-500/[0.08] border border-amber-500/35 rounded-xl px-3 py-2.5 flex items-center gap-2.5">
-                      <div className="p-1.5 bg-amber-500/15 rounded-lg border border-amber-500/30 text-amber-600 dark:text-amber-400 shrink-0">
-                        <Crown size={15} />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[11px] text-amber-800 dark:text-amber-300/90 font-medium truncate">Campeão</p>
-                        <p className="text-sm font-semibold text-[var(--studio-text)] truncate font-mono tabular-nums">
-                          {allParticipantStats[0] ? `${allParticipantStats[0].name} (${allParticipantStats[0].winsCount})` : '-'}
-                        </p>
-                      </div>
+                  <div className="bg-[var(--studio-card)] border border-[var(--studio-border)] rounded-xl px-3 py-2.5 flex items-center gap-2.5">
+                    <div className="p-1.5 bg-emerald-500/12 rounded-lg border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 shrink-0">
+                      <Zap size={15} />
                     </div>
-
-                    <div className="bg-[var(--studio-card)] border border-[var(--studio-border)] rounded-xl px-3 py-2.5 items-center gap-2.5 hidden sm:flex">
-                      <div className="p-1.5 bg-[var(--studio-accent-soft)] rounded-lg border border-[var(--studio-accent)]/25 text-[var(--studio-accent-fg)] shrink-0">
-                        <ListOrdered size={15} />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[11px] text-[var(--studio-text-muted)] font-medium truncate">Total Sorteios</p>
-                        <p className="text-sm font-semibold text-[var(--studio-text)] truncate font-mono tabular-nums">{filteredResults.length}</p>
-                      </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] text-[var(--studio-text-muted)] font-medium truncate">
+                        Maior Sequência
+                      </p>
+                      <p className="text-sm font-semibold text-[var(--studio-text)] truncate">
+                        {topStreakParticipant ? topStreakParticipant.name : '-'}
+                      </p>
+                      <p className="text-[11px] text-[var(--studio-text-muted)] font-mono tabular-nums truncate">
+                        {topStreakParticipant
+                          ? `${topStreakParticipant.maxStreak} ${topStreakParticipant.maxStreak === 1 ? 'vitória' : 'seguidas'}`
+                          : '—'}
+                      </p>
                     </div>
-
-                    <div className="bg-[var(--studio-card)] border border-[var(--studio-border)] rounded-xl px-3 py-2.5 flex items-center gap-2.5">
-                      <div className="p-1.5 bg-emerald-500/12 rounded-lg border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 shrink-0">
-                        <Trophy size={15} />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[11px] text-[var(--studio-text-muted)] font-medium truncate">Contemplados</p>
-                        <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-400 truncate font-mono tabular-nums">{allParticipantStats.length}</p>
-                      </div>
-                    </div>
-                  </>
+                  </div>
                 ) : (
-                  <>
-                    <div className="bg-amber-500/[0.08] border border-amber-500/30 rounded-xl px-3 py-2.5 flex items-center gap-2.5">
-                      <div className="p-1.5 bg-amber-500/15 rounded-lg border border-amber-500/30 text-amber-600 dark:text-amber-400 shrink-0">
-                        <Flame size={15} />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[11px] text-amber-800 dark:text-amber-300/90 font-medium truncate">{t('resultsModal.drySpell.longestSpell')}</p>
-                        <p className="text-sm font-semibold text-[var(--studio-text)] truncate font-mono tabular-nums">
-                          {longestDrySpellParticipant
-                            ? `${longestDrySpellParticipant.name} (${longestDrySpellParticipant.daysWithoutWin}d)`
-                            : '-'}
-                        </p>
-                      </div>
+                  <div className="bg-[var(--studio-card)] border border-[var(--studio-border)] rounded-xl px-3 py-2.5 flex items-center gap-2.5">
+                    <div className="p-1.5 bg-amber-500/12 rounded-lg border border-amber-500/25 text-amber-600 dark:text-amber-400 shrink-0">
+                      <Flame size={15} />
                     </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] text-[var(--studio-text-muted)] font-medium truncate">
+                        {t('resultsModal.drySpell.longestSpell')}
+                      </p>
+                      <p className="text-sm font-semibold text-[var(--studio-text)] truncate">
+                        {longestDrySpellParticipant ? longestDrySpellParticipant.name : '-'}
+                      </p>
+                      <p className="text-[11px] text-[var(--studio-text-muted)] font-mono tabular-nums truncate">
+                        {longestDrySpellParticipant
+                          ? `${longestDrySpellParticipant.drawsWithoutWin} sort. · ${longestDrySpellParticipant.daysWithoutWin}d`
+                          : 'Nenhum jejum'}
+                      </p>
+                    </div>
+                  </div>
+                )}
 
-                    <div className="bg-[var(--studio-card)] border border-[var(--studio-border)] rounded-xl px-3 py-2.5 items-center gap-2.5 hidden sm:flex">
-                      <div className="p-1.5 bg-[var(--studio-accent-soft)] rounded-lg border border-[var(--studio-accent)]/25 text-[var(--studio-accent-fg)] shrink-0">
-                        <Clock size={15} />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[11px] text-[var(--studio-text-muted)] font-medium truncate">{t('resultsModal.drySpell.averageSpell')}</p>
-                        <p className="text-sm font-semibold text-[var(--studio-text)] truncate font-mono tabular-nums">
-                          {averageDrySpell} {t('resultsModal.drySpell.daysWithoutWin', { count: averageDrySpell }).split(' ')[1] || 'dias'}
-                        </p>
-                      </div>
+                {/* 4. Never Won (Active) or Record Dry Spell (Finished) */}
+                {isSeasonFinished ? (
+                  <div className="bg-[var(--studio-card)] border border-[var(--studio-border)] rounded-xl px-3 py-2.5 flex items-center gap-2.5">
+                    <div className="p-1.5 bg-[var(--studio-input)] rounded-lg border border-[var(--studio-border)] text-[var(--studio-text-muted)] shrink-0">
+                      <Clock size={15} />
                     </div>
-
-                    <div className="bg-[var(--studio-card)] border border-[var(--studio-border)] rounded-xl px-3 py-2.5 flex items-center gap-2.5">
-                      <div className="p-1.5 bg-[var(--studio-input)] rounded-lg border border-[var(--studio-border)] text-[var(--studio-text-muted)] shrink-0">
-                        <Users size={15} />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[11px] text-[var(--studio-text-muted)] font-medium truncate">{t('resultsModal.drySpell.neverWonCount')}</p>
-                        <p className="text-sm font-semibold text-[var(--studio-text)] truncate font-mono tabular-nums">{neverWonCount}</p>
-                      </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] text-[var(--studio-text-muted)] font-medium truncate">
+                        Jejum Recorde
+                      </p>
+                      <p className="text-sm font-semibold text-[var(--studio-text)] truncate">
+                        {recordDrySpellParticipant ? recordDrySpellParticipant.name : '-'}
+                      </p>
+                      <p className="text-[11px] text-[var(--studio-text-muted)] font-mono tabular-nums truncate">
+                        {recordDrySpellParticipant
+                          ? `${recordDrySpellParticipant.maxDrawsWithoutWin} sort. · ${recordDrySpellParticipant.maxDaysWithoutWin}d`
+                          : '—'}
+                      </p>
                     </div>
-                  </>
+                  </div>
+                ) : (
+                  <div className="bg-[var(--studio-card)] border border-[var(--studio-border)] rounded-xl px-3 py-2.5 flex items-center gap-2.5">
+                    <div className="p-1.5 bg-[var(--studio-input)] rounded-lg border border-[var(--studio-border)] text-[var(--studio-text-muted)] shrink-0">
+                      <Users size={15} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] text-[var(--studio-text-muted)] font-medium truncate">
+                        {t('resultsModal.drySpell.neverWonCount')}
+                      </p>
+                      <p className="text-sm font-semibold text-[var(--studio-text)] font-mono tabular-nums truncate">
+                        {neverWonCount} {neverWonCount === 1 ? 'participante' : 'participantes'}
+                      </p>
+                      <p className="text-[11px] text-[var(--studio-text-muted)] font-mono tabular-nums truncate">
+                        {scopedRankingStats.length > 0
+                          ? `${Math.round((neverWonCount / scopedRankingStats.length) * 100)}% do grupo`
+                          : '—'}
+                      </p>
+                    </div>
+                  </div>
                 )}
               </div>
 
@@ -1106,7 +1576,7 @@ export const ResultsModal = () => {
                         />
                         <span
                           onClick={() => setDrySpellOnlyOnWheel(!drySpellOnlyOnWheel)}
-                          className="text-xs text-[var(--studio-text-secondary)] font-medium cursor-pointer select-none"
+                          className="text-xs text-[var(--studio-text-secondary)] font-medium cursor-pointer select-none whitespace-nowrap"
                         >
                           {t('resultsModal.drySpell.onlyOnWheel')}
                         </span>
@@ -1117,7 +1587,9 @@ export const ResultsModal = () => {
                   )}
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <label className="text-xs text-[var(--studio-text-muted)] font-medium whitespace-nowrap hidden sm:block">{t('resultsModal.drySpell.sortBy')}</label>
+                    <label className="text-xs text-[var(--studio-text-muted)] font-medium whitespace-nowrap hidden sm:block">
+                      {t('resultsModal.drySpell.sortBy')}
+                    </label>
                     <div className="flex items-center gap-1">
                       <select
                         value={drySpellSort}
@@ -1126,11 +1598,10 @@ export const ResultsModal = () => {
                       >
                         <option value="wins">{t('resultsModal.drySpell.sortWins')}</option>
                         {!isSeasonFinished && (
-                          <>
-                            <option value="current_spell">{t('resultsModal.drySpell.sortCurrentSpell')}</option>
-                            <option value="record_spell">{t('resultsModal.drySpell.sortRecordSpell')}</option>
-                          </>
+                          <option value="current_spell">{t('resultsModal.drySpell.sortCurrentSpell')}</option>
                         )}
+                        <option value="record_spell">{t('resultsModal.drySpell.sortRecordSpell')}</option>
+                        <option value="max_streak">Maior Sequência</option>
                         <option value="name">{t('resultsModal.drySpell.sortName')}</option>
                       </select>
 
@@ -1158,27 +1629,25 @@ export const ResultsModal = () => {
                     <p className="text-sm">{t('resultsModal.drySpell.noParticipants')}</p>
                   </div>
                 ) : (
-                  (() => {
-                    const maxWins = filteredDrySpellList.length > 0
-                      ? Math.max(...filteredDrySpellList.map(p => p.winsCount))
-                      : 0;
+                  filteredDrySpellList.map((st) => {
+                    const trueRank = classificationRankMap.get(st.name.toLowerCase()) ?? 1;
+                    const isLeader =
+                      leaderParticipant !== null &&
+                      st.winsCount > 0 &&
+                      st.name.toLowerCase() === leaderParticipant.name.toLowerCase();
 
-                    return filteredDrySpellList.map((st, index) => {
-                      const isLeader = st.winsCount > 0 && st.winsCount === maxWins;
-
-                      return (
-                        <RankingItem
-                          key={st.name}
-                          st={st}
-                          index={index}
-                          t={t}
-                          i18n={i18n}
-                          isSeasonActive={isSeasonActive}
-                          isLeader={isLeader}
-                        />
-                      );
-                    });
-                  })()
+                    return (
+                      <RankingItem
+                        key={st.name}
+                        st={st}
+                        rank={trueRank}
+                        t={t}
+                        i18n={i18n}
+                        isSeasonActive={isSeasonActive}
+                        isLeader={isLeader}
+                      />
+                    );
+                  })
                 )}
               </div>
             </div>
