@@ -78,6 +78,8 @@ export const EntriesTab = () => {
 
   const applySort = () => {
     if (isSpinning || items.length < 2) return;
+    const selectedSeason = selectedSeasonId !== 'all' ? seasons.find(s => s.id === selectedSeasonId) : null;
+    const tiebreakerWinnerName = selectedSeason?.endDate ? selectedSeason.tiebreaker?.winnerName : undefined;
     setItems(prev =>
       [...prev].sort((a, b) => {
         const nameA = a.text.trim().toLowerCase();
@@ -87,7 +89,7 @@ export const EntriesTab = () => {
 
         if (sortCriteria === 'wins') {
           if (statA && statB) {
-            const cmp = compareParticipantsByWins(statA, statB);
+            const cmp = compareParticipantsByWins(statA, statB, tiebreakerWinnerName);
             return sortOrder === 'asc' ? -cmp : cmp;
           }
           const winsA = statA ? statA.winsCount : 0;

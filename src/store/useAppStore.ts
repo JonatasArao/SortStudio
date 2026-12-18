@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { Item, Result, CustomAudio, PodiumRacer, Season, EliminatedRecord, RaceTrackStyle } from '../types';
+import { Item, Result, CustomAudio, PodiumRacer, Season, EliminatedRecord, RaceTrackStyle, ActiveSeasonTiebreaker } from '../types';
 import type { SimulatedCar } from '../components/organisms/race/raceSimulation';
 import {
   DEFAULT_WHEEL_TITLE,
@@ -194,6 +194,16 @@ interface AppState {
   setIsExportModalOpen: (isOpen: boolean) => void;
   editingAudio: CustomAudio | null;
   setEditingAudio: (audio: CustomAudio | null) => void;
+  tiebreakerSeasonId: string | null;
+  setTiebreakerSeasonId: (seasonId: string | null) => void;
+  activeSeasonTiebreaker: ActiveSeasonTiebreaker | null;
+  startSeasonTiebreakerRound: (payload: ActiveSeasonTiebreaker) => void;
+  cancelSeasonTiebreakerRound: () => void;
+  confirmSeasonTiebreakerWinner: (winnerItem: Item) => void;
+  resultsTargetSeasonId: string | null;
+  setResultsTargetSeasonId: (seasonId: string | null) => void;
+  resultsTargetTab: 'historico' | 'ranking' | 'importar' | null;
+  setResultsTargetTab: (tab: 'historico' | 'ranking' | 'importar' | null) => void;
 
   // Active Timers and Audio (Non-serializable but deterministic refs)
   spinTimeoutRef: NodeJS.Timeout | null;
@@ -492,6 +502,63 @@ export const useAppStore = create<AppState>((set) => ({
   setIsExportModalOpen: (isExportModalOpen) => set({ isExportModalOpen }),
   editingAudio: null,
   setEditingAudio: (editingAudio) => set({ editingAudio }),
+  tiebreakerSeasonId: null,
+  setTiebreakerSeasonId: (tiebreakerSeasonId) => set({ tiebreakerSeasonId }),
+  activeSeasonTiebreaker: null,
+  resultsTargetSeasonId: null,
+  setResultsTargetSeasonId: (resultsTargetSeasonId) => set({ resultsTargetSeasonId }),
+  resultsTargetTab: null,
+  setResultsTargetTab: (resultsTargetTab) => set({ resultsTargetTab }),
+  startSeasonTiebreakerRound: (payload) => set((state) => ({
+    activeSeasonTiebreaker: payload,
+    tiebreakerSeasonId: null,
+    isSettingsOpen: false,
+    isResultsModalOpen: false,
+    isSpinning: false,
+    winner: null,
+    pendingRaceDraw: null,
+    isRaceReplayActive: false,
+    wheelType: state.wheelType === 'test' ? 'classic' : state.wheelType,
+  })),
+  cancelSeasonTiebreakerRound: () => set({
+    activeSeasonTiebreaker: null,
+    winner: null,
+    pendingRaceDraw: null,
+    isRaceReplayActive: false,
+  }),
+  confirmSeasonTiebreakerWinner: (winnerItem) => set((state) => {
+    const active = state.activeSeasonTiebreaker;
+    if (!active) return { winner: null };
+    const updatedSeasons = state.seasons.map((s) =>
+      s.id === active.seasonId
+        ? {
+            ...s,
+            tiebreaker: {
+              winnerName: winnerItem.text,
+              winnerColor: winnerItem.color,
+              tiedParticipants: active.tiedParticipants,
+              tiedWinsCount: active.tiedWinsCount,
+              method: 'wheel' as const,
+              resolvedAt: Date.now(),
+            },
+          }
+        : s
+    );
+    return {
+      seasons: updatedSeasons,
+      activeSeasonTiebreaker: null,
+      winner: null,
+      pendingRaceDraw: null,
+      isRaceReplayActive: false,
+      ...(active.sourceModal === 'settings'
+        ? { isSettingsOpen: true, settingsTab: 'temporadas' }
+        : {
+            isResultsModalOpen: true,
+            resultsTargetSeasonId: active.seasonId,
+            resultsTargetTab: 'ranking' as const,
+          }),
+    };
+  }),
 
   spinTimeoutRef: null,
   setSpinTimeoutRef: (spinTimeoutRef) => set({ spinTimeoutRef }),

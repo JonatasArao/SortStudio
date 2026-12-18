@@ -50,8 +50,9 @@ export const playRaceDefinedAudio = () => {
     let delay = TICK_BASE_DELAY_MS;
     let currentTime = 0;
     let actualSpinTime = state.spinTime;
-    const isFinalRound = state.eliminationMode && state.items.filter(i => i.enabled && !i.isEliminated).length === 2;
-    const isElimFast = !isFinalRound && state.eliminationMode;
+    const isTiebreakerRound = Boolean(state.activeSeasonTiebreaker);
+    const isFinalRound = !isTiebreakerRound && state.eliminationMode && state.items.filter(i => i.enabled && !i.isEliminated).length === 2;
+    const isElimFast = !isTiebreakerRound && !isFinalRound && state.eliminationMode;
     const spinRangeAudio = getSpinTimeRanges(state.wheelType, isElimFast);
     actualSpinTime = isElimFast 
       ? (state.autoEliminationSpeed === 'turbo' 
@@ -169,7 +170,10 @@ export const useWheelActions = () => {
 
   const spinWheel = useCallback((fastSpin: boolean = false, ignoreWeights: boolean = false, forcedWinnerId?: string) => {
     const state = useAppStore.getState();
-    const currentItems = state.items;
+    const isTiebreakerRound = Boolean(state.activeSeasonTiebreaker && state.activeSeasonTiebreaker.contenders.length >= 2);
+    const effectiveEliminationMode = isTiebreakerRound ? false : state.eliminationMode;
+    const effectiveIgnoreWeights = isTiebreakerRound ? true : ignoreWeights;
+    const currentItems = isTiebreakerRound ? state.activeSeasonTiebreaker!.contenders : state.items;
     const scopedResults = filterResultsByScope(state.results, state.seasons, state.balanceScope);
     const currentValidItems = currentItems.filter((i) => i.enabled && i.text.trim() !== "");
     
@@ -178,7 +182,7 @@ export const useWheelActions = () => {
     if (ctx && ctx.state === "suspended") ctx.resume();
 
     // Se estiver no início da batalha de eliminação, captura a seleção de participantes ativos do início
-    if (state.eliminationMode && (state.eliminationRound === 1 || state.eliminatedHistory.length === 0 || state.initialEliminationParticipantIds.length < 2)) {
+    if (effectiveEliminationMode && (state.eliminationRound === 1 || state.eliminatedHistory.length === 0 || state.initialEliminationParticipantIds.length < 2)) {
       state.setInitialEliminationParticipantIds(currentValidItems.map(i => i.id));
     }
 
@@ -186,13 +190,13 @@ export const useWheelActions = () => {
     state.setIsRaceReplayActive(false);
     state.setPendingRaceDraw(null);
     state.setIsSpinning(true);
-    if (!state.autoContinueElimination || !state.eliminationMode) {
+    if (!state.autoContinueElimination || !effectiveEliminationMode) {
       state.setWinner(null);
     }
     clearTimeouts();
 
-    let itemsWithFinalWeights = currentValidItems.map(i => ({ ...i, weight: ignoreWeights ? 1 : (i.weight !== undefined ? i.weight : 1) }));
-    if (!ignoreWeights) {
+    let itemsWithFinalWeights = currentValidItems.map(i => ({ ...i, weight: effectiveIgnoreWeights ? 1 : (i.weight !== undefined ? i.weight : 1) }));
+    if (!effectiveIgnoreWeights) {
       itemsWithFinalWeights = calculateWeights(
         currentValidItems,
         scopedResults,
@@ -203,7 +207,7 @@ export const useWheelActions = () => {
         state.newItemWeightMode,
         state.antiRepetitionEnabled,
         state.antiRepetitionCount,
-        state.eliminationMode,
+        effectiveEliminationMode,
         state.wheelType,
         true, // applyPityAndBalance is always true during actual spin
         state.balanceDirection
@@ -211,7 +215,7 @@ export const useWheelActions = () => {
     }
 
     let recentWinnersSlice: Result[] = [];
-    if (state.antiRepetitionEnabled && !state.eliminationMode && currentValidItems.length > 2) {
+    if (!isTiebreakerRound && state.antiRepetitionEnabled && !effectiveEliminationMode && currentValidItems.length > 2) {
       const numRecentToCheck = Math.min(state.antiRepetitionCount, Math.max(1, currentValidItems.length - 2));
       recentWinnersSlice = scopedResults.slice(0, numRecentToCheck);
     }
@@ -270,10 +274,10 @@ export const useWheelActions = () => {
 
     state.setExpectedWinnerId(winnerId);
 
-    const isFinalRound = state.eliminationMode && currentValidItems.length === 2;
+    const isFinalRound = effectiveEliminationMode && currentValidItems.length === 2;
     let actualSpinTime = isFinalRound 
       ? state.spinTime 
-      : (state.eliminationMode 
+      : (effectiveEliminationMode 
           ? (state.autoEliminationSpeed === 'turbo' 
               ? Math.max(1, state.eliminationSpinTime * 0.6) 
               : state.eliminationSpinTime) 
@@ -404,16 +408,26 @@ export const useWheelActions = () => {
       currentState.setIsSpinning(false);
 
       const winningItem = currentValidItems[winIndex];
-      const isFinalRound = currentState.eliminationMode && currentValidItems.length === 2;
+      const isActiveTiebreaker = Boolean(currentState.activeSeasonTiebreaker);
+      const isElimActive = !isActiveTiebreaker && currentState.eliminationMode;
+      const isFinalRound = isElimActive && currentValidItems.length === 2;
 
-      if (!currentState.eliminationMode || isFinalRound) {
+      if (!isElimActive || isFinalRound) {
         stopContinuousAudio();
       }
 
       const drawId = crypto.randomUUID();
-      const type = isFinalRound ? 'grand_winner' : (currentState.eliminationMode ? 'eliminated' : 'winner');
+      const type = isActiveTiebreaker
+        ? 'grand_winner'
+        : isFinalRound
+        ? 'grand_winner'
+        : isElimActive
+        ? 'eliminated'
+        : 'winner';
 
-      if (currentState.eliminationMode && !isFinalRound) {
+      if (isActiveTiebreaker) {
+        currentState.setWinner({ ...winningItem, isEliminated: false, type: 'grand_winner', drawId });
+      } else if (isElimActive && !isFinalRound) {
         const round = currentState.eliminationRound;
         currentState.setWinner({ ...winningItem, isEliminated: true, type: 'eliminated' });
         const isAuto = currentState.isAutoEliminating || currentState.autoContinueElimination;
@@ -460,7 +474,7 @@ export const useWheelActions = () => {
         currentState.setWinner({ ...winningItem, type: 'winner', drawId });
       }
       
-      if (type !== 'eliminated') {
+      if (!isActiveTiebreaker && type !== 'eliminated') {
         currentState.setResults((prev) => [
           { ...winningItem, drawId, type, timestamp: Date.now() },
           ...prev,
@@ -472,7 +486,7 @@ export const useWheelActions = () => {
       if (finalVolume > 0) {
         if (finalState.wheelType === 'race' && finalState.winSoundPlayedInRace) {
           // Already played win sound when the first car crossed the finish line
-        } else if (finalState.eliminationMode && !isFinalRound) {
+        } else if (isElimActive && !isFinalRound) {
           const genericCustomFail = finalState.customWinAudios.find(a => a.id === finalState.eliminationSoundType) || null;
           playFailureSound(finalVolume, finalState.eliminationSoundType, genericCustomFail);
         } else {
@@ -504,15 +518,25 @@ export const useWheelActions = () => {
 
     if (!winningItem) return;
 
-    const isFinalRound = currentState.eliminationMode && currentValidItems.length === 2;
-    if (!currentState.eliminationMode || isFinalRound) {
+    const isActiveTiebreaker = Boolean(currentState.activeSeasonTiebreaker);
+    const isElimActive = !isActiveTiebreaker && currentState.eliminationMode;
+    const isFinalRound = isElimActive && currentValidItems.length === 2;
+    if (!isElimActive || isFinalRound) {
       stopContinuousAudio();
     }
 
     const drawId = crypto.randomUUID();
-    const type = isFinalRound ? 'grand_winner' : (currentState.eliminationMode ? 'eliminated' : 'winner');
+    const type = isActiveTiebreaker
+      ? 'grand_winner'
+      : isFinalRound
+      ? 'grand_winner'
+      : isElimActive
+      ? 'eliminated'
+      : 'winner';
 
-    if (currentState.eliminationMode && !isFinalRound) {
+    if (isActiveTiebreaker) {
+      currentState.setWinner({ ...winningItem, isEliminated: false, type: 'grand_winner', drawId });
+    } else if (isElimActive && !isFinalRound) {
       const round = currentState.eliminationRound;
       currentState.setWinner({ ...winningItem, isEliminated: true, type: 'eliminated' });
       const isAuto = currentState.isAutoEliminating || currentState.autoContinueElimination;
@@ -559,7 +583,7 @@ export const useWheelActions = () => {
       currentState.setWinner({ ...winningItem, type: 'winner', drawId });
     }
 
-    if (type !== 'eliminated') {
+    if (!isActiveTiebreaker && type !== 'eliminated') {
       currentState.setResults((prev) => [
         { ...winningItem, drawId, type, timestamp: Date.now() },
         ...prev,
@@ -574,7 +598,7 @@ export const useWheelActions = () => {
     if (finalVolume > 0) {
       if (finalState.winSoundPlayedInRace) {
         // Already played when winner crossed finish line
-      } else if (finalState.eliminationMode && !isFinalRound) {
+      } else if (isElimActive && !isFinalRound) {
         const genericCustomFail = finalState.customWinAudios.find(a => a.id === finalState.eliminationSoundType) || null;
         playFailureSound(finalVolume, finalState.eliminationSoundType, genericCustomFail);
       } else {

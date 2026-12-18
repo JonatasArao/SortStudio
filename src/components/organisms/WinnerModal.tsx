@@ -17,6 +17,8 @@ export const WinnerModal = () => {
   const raceSimulationCars = useAppStore(s => s.raceSimulationCars);
   const isRaceReplayActive = useAppStore(s => s.isRaceReplayActive);
   const setIsRaceReplayActive = useAppStore(s => s.setIsRaceReplayActive);
+  const activeSeasonTiebreaker = useAppStore(s => s.activeSeasonTiebreaker);
+  const confirmSeasonTiebreakerWinner = useAppStore(s => s.confirmSeasonTiebreakerWinner);
 
   const { handleRemoveItem, stopWinSound } = useWheelActions();
 
@@ -29,6 +31,10 @@ export const WinnerModal = () => {
   const handleReject = React.useCallback(() => {
     stopWinSound();
     const state = useAppStore.getState();
+    if (state.activeSeasonTiebreaker) {
+      setWinner(null);
+      return;
+    }
     const currentWinner = state.winner;
     if (currentWinner?.drawId) {
       state.setResults(prev => prev.filter(r => r.drawId !== currentWinner.drawId));
@@ -44,6 +50,10 @@ export const WinnerModal = () => {
     stopWinSound();
     const state = useAppStore.getState();
     const currentWinner = state.winner;
+    if (state.activeSeasonTiebreaker && currentWinner) {
+      confirmSeasonTiebreakerWinner(currentWinner);
+      return;
+    }
     if (currentWinner?.type === 'grand_winner' || state.eliminationMode) {
       state.resetEliminationBattle();
     } else {
@@ -52,7 +62,7 @@ export const WinnerModal = () => {
       }
       setWinner(null);
     }
-  }, [autoRemoveWinner, handleRemoveItem, setWinner, stopWinSound]);
+  }, [autoRemoveWinner, confirmSeasonTiebreakerWinner, handleRemoveItem, setWinner, stopWinSound]);
 
   useEffect(() => {
     if (!winner || winner.isEliminated) return;
@@ -70,9 +80,20 @@ export const WinnerModal = () => {
   if (wheelType === 'horizon') return null;
   if (wheelType === 'race' && isRaceReplayActive) return null;
 
+  const isTiebreaker = Boolean(activeSeasonTiebreaker);
   const isGrandWinner = winner.type === 'grand_winner';
-  const customMessage = isGrandWinner ? grandWinnerMessage : winner.message || winMessage;
-  const Icon = isGrandWinner ? Crown : Trophy;
+  const customMessage = isTiebreaker
+    ? `Desempate · ${activeSeasonTiebreaker!.seasonName}`
+    : isGrandWinner
+    ? grandWinnerMessage
+    : winner.message || winMessage;
+  const rejectLabel = isTiebreaker
+    ? t('tiebreaker.spinAgain', 'Girar novamente')
+    : t('horizonDisplay.reject');
+  const acceptLabel = isTiebreaker
+    ? t('tiebreaker.confirmChampion', 'Confirmar Campeão')
+    : t('horizonDisplay.accept');
+  const Icon = isGrandWinner || isTiebreaker ? Crown : Trophy;
 
   // Compact bottom banner for 3D Grand Prix Race (positions & times stay on the left timing tower)
   if (wheelType === 'race') {
@@ -161,10 +182,10 @@ export const WinnerModal = () => {
               onClick={handleReject}
               className="flex-1 bg-white/8 hover:bg-white/14 text-slate-200 border-white/12 hover:border-red-500/40 hover:text-red-300 whitespace-nowrap"
             >
-              {t('horizonDisplay.reject')}
+              {rejectLabel}
             </Button>
             <Button variant="amber" size="sm" onClick={handleAccept} className="flex-1 whitespace-nowrap">
-              {t('horizonDisplay.accept')}
+              {acceptLabel}
             </Button>
           </div>
         </div>
@@ -217,7 +238,7 @@ export const WinnerModal = () => {
 
           <div className="flex flex-row gap-2.5">
             <Button variant="secondary" size="sm" onClick={handleReject} className="flex-1 hover:border-red-500/40 hover:text-red-600 dark:hover:text-red-300">
-              {t('horizonDisplay.reject')}
+              {rejectLabel}
             </Button>
             <Button
               variant={wheelType === 'penalty_shootout' ? 'success' : 'amber'}
@@ -225,7 +246,7 @@ export const WinnerModal = () => {
               onClick={handleAccept}
               className="flex-1"
             >
-              {t('horizonDisplay.accept')}
+              {acceptLabel}
             </Button>
           </div>
         </div>
@@ -281,10 +302,10 @@ export const WinnerModal = () => {
             onClick={handleReject}
             className="flex-1 hover:border-red-500/40 hover:text-red-600 dark:hover:text-red-300"
           >
-            {t('horizonDisplay.reject')}
+            {rejectLabel}
           </Button>
           <Button variant="success" onClick={handleAccept} className="flex-1">
-            {t('horizonDisplay.accept')}
+            {acceptLabel}
           </Button>
         </div>
       </div>

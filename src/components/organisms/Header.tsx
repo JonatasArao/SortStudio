@@ -37,6 +37,8 @@ export const Header = () => {
   const isSidebarOpen = useAppStore(s => s.isSidebarOpen);
   const setIsSidebarOpen = useAppStore(s => s.setIsSidebarOpen);
   const items = useAppStore(s => s.items);
+  const activeSeasonTiebreaker = useAppStore(s => s.activeSeasonTiebreaker);
+  const isSpinning = useAppStore(s => s.isSpinning);
   const { importWheel } = useAppActions();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -149,7 +151,7 @@ export const Header = () => {
       iconColor: 'text-sky-400',
       activeClass: 'bg-sky-500/15 border-sky-500/35 text-sky-200',
     },
-    ...(testModeEnabled
+    ...(testModeEnabled && !activeSeasonTiebreaker
       ? [
           {
             id: 'test' as const,
@@ -183,10 +185,11 @@ export const Header = () => {
 
           <button
             type="button"
+            disabled={isSpinning}
             onClick={() => setIsModeDropdownOpen(prev => !prev)}
             aria-expanded={isModeDropdownOpen}
             aria-haspopup="listbox"
-            className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-[var(--studio-card)] hover:bg-[var(--studio-card-hover)] border border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] text-[var(--studio-text-secondary)] hover:text-[var(--studio-text)] text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0"
+            className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-[var(--studio-card)] hover:bg-[var(--studio-card-hover)] border border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] text-[var(--studio-text-secondary)] hover:text-[var(--studio-text)] text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 disabled:opacity-50"
             title="Alterar modo de sorteio"
           >
             <span className="truncate max-w-[76px] sm:max-w-[130px]">{currentMode.label}</span>

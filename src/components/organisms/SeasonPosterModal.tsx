@@ -16,8 +16,9 @@ import {
   Columns
 } from 'lucide-react';
 import { toPng, toJpeg, toBlob } from 'html-to-image';
-import { Season, Item, Result } from '../../types';
+import { Season, Item, Result, SeasonTiebreaker } from '../../types';
 import { getParticipantStats, compareParticipantsByWins, ParticipantStat } from '../../utils/statsUtils';
+import { analyzeSeasonTie } from '../../utils/seasonUtils';
 import { Button } from '../atoms/Button';
 
 interface SeasonPosterModalProps {
@@ -60,6 +61,8 @@ interface PosterContentProps {
   third: ParticipantStat | null;
   displayedList: ParticipantStat[];
   useTwoColumns: boolean;
+  tiebreaker?: SeasonTiebreaker;
+  pendingTieCount?: number;
 }
 
 const PosterContent: React.FC<PosterContentProps> = ({
@@ -76,6 +79,8 @@ const PosterContent: React.FC<PosterContentProps> = ({
   third,
   displayedList,
   useTwoColumns,
+  tiebreaker,
+  pendingTieCount = 0,
 }) => {
   const mid = Math.ceil(displayedList.length / 2);
   const col1 = useTwoColumns ? displayedList.slice(0, mid) : displayedList;
@@ -212,13 +217,25 @@ const PosterContent: React.FC<PosterContentProps> = ({
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
                     <Trophy size={12} />
-                    <span>{isFinished ? 'Mais Sorteado da Temporada' : 'Líder de Sorteios'}</span>
+                    <span>
+                      {isFinished
+                        ? tiebreaker
+                          ? `Campeão · Desempate (${tiebreaker.method === 'wheel' ? 'Roleta' : 'Manual'})`
+                          : pendingTieCount >= 2
+                          ? `Empate na Liderança (${pendingTieCount} empatados)`
+                          : 'Mais Sorteado da Temporada'
+                        : 'Líder de Sorteios'}
+                    </span>
                   </div>
                   <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight mt-0.5 truncate">
                     {first.name}
                   </h2>
                   <p className="text-xs text-slate-400 mt-0.5 font-mono tabular-nums">
-                    {first.lastWinTimestamp ? `Último sorteio: ${new Date(first.lastWinTimestamp).toLocaleDateString('pt-BR')}` : 'Contemplado na temporada'}
+                    {tiebreaker
+                      ? `Desempate com ${tiebreaker.tiedWinsCount} vit. (${tiebreaker.tiedParticipants.join(' × ')})${tiebreaker.note ? ` · ${tiebreaker.note}` : ''}`
+                      : first.lastWinTimestamp
+                      ? `Último sorteio: ${new Date(first.lastWinTimestamp).toLocaleDateString('pt-BR')}`
+                      : 'Contemplado na temporada'}
                   </p>
                 </div>
               </div>
@@ -342,11 +359,18 @@ export const SeasonPosterModal: React.FC<SeasonPosterModalProps> = ({
   }, [isOpen, onClose]);
 
   const isFinished = season ? !!season.endDate && season.endDate <= Date.now() : false;
+  const activeTiebreaker = isFinished ? season?.tiebreaker : undefined;
 
   const stats = useMemo(() => {
     return getParticipantStats(items, results, season?.endDate, isFinished)
-      .sort(compareParticipantsByWins);
-  }, [items, results, season, isFinished]);
+      .sort((a, b) => compareParticipantsByWins(a, b, activeTiebreaker?.winnerName));
+  }, [items, results, season, isFinished, activeTiebreaker]);
+
+  const pendingTieCount = useMemo(() => {
+    if (!season || !isFinished || season.tiebreaker) return 0;
+    const summary = analyzeSeasonTie(season, results, items);
+    return summary.isTied ? summary.tiedLeaders.length : 0;
+  }, [season, isFinished, results, items]);
 
   const winnersStats = useMemo(() => stats.filter(s => s.winsCount > 0), [stats]);
   const first = winnersStats[0] || null;
@@ -683,6 +707,8 @@ export const SeasonPosterModal: React.FC<SeasonPosterModalProps> = ({
                   third={third}
                   displayedList={displayedList}
                   useTwoColumns={useTwoColumns}
+                  tiebreaker={activeTiebreaker}
+                  pendingTieCount={pendingTieCount}
                 />
               </div>
             </div>
@@ -760,6 +786,8 @@ export const SeasonPosterModal: React.FC<SeasonPosterModalProps> = ({
             third={third}
             displayedList={displayedList}
             useTwoColumns={useTwoColumns}
+            tiebreaker={activeTiebreaker}
+            pendingTieCount={pendingTieCount}
           />
         </div>
       </div>

@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { X, Check, ListOrdered, Trophy, Download, AlertCircle, Trash2, Crown, ChevronDown, ChevronUp, ArrowDown, ArrowUp, Flame, Clock, Search, Sparkles, SortDesc, SortAsc, Users, Zap, History } from 'lucide-react';
+import { X, Check, ListOrdered, Trophy, Download, AlertCircle, Trash2, Crown, ChevronDown, ChevronUp, ArrowDown, ArrowUp, Flame, Clock, Search, Sparkles, SortDesc, SortAsc, Users, Zap, History, Scale } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '../../store/useAppStore';
 import { ResultItem } from '../molecules/ResultItem';
@@ -7,6 +7,7 @@ import { Button } from '../atoms/Button';
 import { Input } from '../atoms/Input';
 import { Toggle } from '../atoms/Toggle';
 import { getParticipantStats, ParticipantStat, compareParticipantsByWins, DrawParticipationTick } from '../../utils/statsUtils';
+import { analyzeSeasonTie } from '../../utils/seasonUtils';
 import { SeasonPosterModal } from './SeasonPosterModal';
 
 const WEEKDAYS_PT = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
@@ -43,6 +44,8 @@ const RankingItem = ({
   i18n,
   isSeasonActive,
   isLeader,
+  isTiebreakerWinner = false,
+  isTiedFirstUnresolved = false,
 }: {
   st: ParticipantStat;
   rank: number;
@@ -50,6 +53,8 @@ const RankingItem = ({
   i18n: any;
   isSeasonActive: boolean;
   isLeader: boolean;
+  isTiebreakerWinner?: boolean;
+  isTiedFirstUnresolved?: boolean;
 }) => {
   const [expanded, setExpanded] = useState(false);
   const [historyOrder, setHistoryOrder] = useState<'desc' | 'asc'>('desc');
@@ -200,7 +205,12 @@ const RankingItem = ({
               )}
               {isLeader && (
                 <span className="text-[10px] uppercase tracking-wider text-amber-700 dark:text-amber-400 font-semibold hidden sm:inline">
-                  · {!isSeasonActive ? 'Campeão' : 'Líder'}
+                  · {!isSeasonActive ? (isTiebreakerWinner ? 'Campeão · Desempate' : 'Campeão') : 'Líder'}
+                </span>
+              )}
+              {isTiedFirstUnresolved && (
+                <span className="text-[10px] uppercase tracking-wider text-amber-700 dark:text-amber-400 font-semibold hidden sm:inline">
+                  · Empate 1º
                 </span>
               )}
             </div>
@@ -595,14 +605,13 @@ export const ResultsModal = () => {
   const setIsResultsModalOpen = useAppStore(s => s.setIsResultsModalOpen);
   const results = useAppStore(s => s.results);
   const seasons = useAppStore(s => s.seasons);
+  const tiebreakerSeasonId = useAppStore(s => s.tiebreakerSeasonId);
+  const setTiebreakerSeasonId = useAppStore(s => s.setTiebreakerSeasonId);
+  const resultsTargetSeasonId = useAppStore(s => s.resultsTargetSeasonId);
+  const setResultsTargetSeasonId = useAppStore(s => s.setResultsTargetSeasonId);
+  const resultsTargetTab = useAppStore(s => s.resultsTargetTab);
+  const setResultsTargetTab = useAppStore(s => s.setResultsTargetTab);
   const [selectedSeasonId, setSelectedSeasonId] = useState<string>('all');
-
-  useEffect(() => {
-    if (isResultsModalOpen) {
-      const activeSeason = seasons.find(s => !s.endDate);
-      setSelectedSeasonId(activeSeason ? activeSeason.id : 'all');
-    }
-  }, [isResultsModalOpen]);
 
   const setResults = useAppStore(s => s.setResults);
   const items = useAppStore(s => s.items);
@@ -612,13 +621,29 @@ export const ResultsModal = () => {
   const [isPosterModalOpen, setIsPosterModalOpen] = useState(false);
 
   useEffect(() => {
-    if (!isResultsModalOpen || isPosterModalOpen) return;
+    if (isResultsModalOpen) {
+      if (resultsTargetSeasonId) {
+        setSelectedSeasonId(resultsTargetSeasonId);
+        setResultsTargetSeasonId(null);
+      } else {
+        const activeSeason = seasons.find(s => !s.endDate);
+        setSelectedSeasonId(activeSeason ? activeSeason.id : 'all');
+      }
+      if (resultsTargetTab) {
+        setActiveTab(resultsTargetTab);
+        setResultsTargetTab(null);
+      }
+    }
+  }, [isResultsModalOpen, resultsTargetSeasonId, resultsTargetTab, seasons, setResultsTargetSeasonId, setResultsTargetTab]);
+
+  useEffect(() => {
+    if (!isResultsModalOpen || isPosterModalOpen || tiebreakerSeasonId) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setIsResultsModalOpen(false);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isResultsModalOpen, isPosterModalOpen, setIsResultsModalOpen]);
+  }, [isResultsModalOpen, isPosterModalOpen, tiebreakerSeasonId, setIsResultsModalOpen]);
 
   const filteredBySeason = useMemo(() => {
     if (selectedSeasonId === "all") return results;
@@ -728,9 +753,15 @@ export const ResultsModal = () => {
         }
       }
     }
+    const tiebreakerWinnerName = isSeasonFinished ? currentSeason?.tiebreaker?.winnerName : undefined;
     return getParticipantStats(items, filteredResults, refTimestamp, isSeasonFinished)
-      .sort(compareParticipantsByWins);
-  }, [items, filteredResults, filteredBySeason.length, selectedSeasonId, seasons, isSeasonFinished, filterMode, customEndDate, customEndDraw]);
+      .sort((a, b) => compareParticipantsByWins(a, b, tiebreakerWinnerName));
+  }, [items, filteredResults, filteredBySeason.length, selectedSeasonId, seasons, currentSeason, isSeasonFinished, filterMode, customEndDate, customEndDraw]);
+
+  const currentSeasonTieSummary = useMemo(() => {
+    if (!isSeasonFinished || !currentSeason) return null;
+    return analyzeSeasonTie(currentSeason, results, items);
+  }, [isSeasonFinished, currentSeason, results, items]);
 
   // True classification rank map (1-based) independent of search or alternative sort orders
   const classificationRankMap = useMemo(() => {
@@ -804,9 +835,10 @@ export const ResultsModal = () => {
       list = list.filter(p => p.name.toLowerCase().includes(q));
     }
 
+    const tiebreakerWinnerName = isSeasonFinished ? currentSeason?.tiebreaker?.winnerName : undefined;
     list.sort((a, b) => {
       if (drySpellSort === 'wins') {
-        const res = compareParticipantsByWins(a, b);
+        const res = compareParticipantsByWins(a, b, tiebreakerWinnerName);
         return drySpellOrder === 'desc' ? res : -res;
       }
 
@@ -837,7 +869,7 @@ export const ResultsModal = () => {
     });
 
     return list;
-  }, [scopedRankingStats, drySpellSearch, drySpellSort, drySpellOrder]);
+  }, [scopedRankingStats, drySpellSearch, drySpellSort, drySpellOrder, isSeasonFinished, currentSeason]);
 
   const exportResults = () => {
     if (filteredBySeason.length === 0) return;
@@ -1429,6 +1461,77 @@ export const ResultsModal = () => {
 
           {activeTab === 'ranking' && (
             <div className="flex flex-col gap-3">
+              {/* Season Tiebreaker Banner (Resolved or Pending) */}
+              {isSeasonFinished && currentSeason && currentSeason.tiebreaker && (
+                <div className="bg-amber-500/[0.08] border border-amber-500/40 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <div className="p-1.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5">
+                      <Scale size={15} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-semibold text-[var(--studio-text)]">
+                        Desempate realizado · Campeão: {currentSeason.tiebreaker.winnerName}
+                      </p>
+                      <p className="text-xs text-[var(--studio-text-secondary)] mt-0.5">
+                        {currentSeason.tiebreaker.method === 'wheel'
+                          ? 'Definido por rodada de desempate na roleta'
+                          : 'Definido por desempate manual (fora da roleta)'}
+                        {currentSeason.tiebreaker.tiedParticipants.length > 0 && (
+                          <>
+                            {' · '}Empate com {currentSeason.tiebreaker.tiedWinsCount}{' '}
+                            {currentSeason.tiebreaker.tiedWinsCount === 1 ? 'vitória' : 'vitórias'} (
+                            {currentSeason.tiebreaker.tiedParticipants.join(', ')})
+                          </>
+                        )}
+                        {currentSeason.tiebreaker.note ? ` · ${currentSeason.tiebreaker.note}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setTiebreakerSeasonId(currentSeason.id)}
+                    className="gap-1.5 shrink-0 whitespace-nowrap"
+                  >
+                    <Scale size={14} />
+                    <span>Alterar desempate</span>
+                  </Button>
+                </div>
+              )}
+
+              {isSeasonFinished && currentSeason && !currentSeason.tiebreaker && currentSeasonTieSummary?.isTied && (
+                <div className="bg-amber-500/[0.08] border border-amber-500/45 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <div className="p-1.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5">
+                      <AlertCircle size={15} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-semibold text-amber-800 dark:text-amber-200">
+                        Temporada encerrada empatada em 1º lugar
+                      </p>
+                      <p className="text-xs text-[var(--studio-text-secondary)] mt-0.5">
+                        {currentSeasonTieSummary.tiedLeaders.map((l) => l.name).join(', ')} terminaram com{' '}
+                        <span className="font-mono tabular-nums font-semibold">
+                          {currentSeasonTieSummary.topWinsCount}
+                        </span>{' '}
+                        {currentSeasonTieSummary.topWinsCount === 1 ? 'vitória' : 'vitórias'}. Execute uma rodada de desempate ou escolha manualmente.
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="amber"
+                    onClick={() => setTiebreakerSeasonId(currentSeason.id)}
+                    className="gap-1.5 shrink-0 whitespace-nowrap"
+                  >
+                    <Scale size={14} />
+                    <span>Resolver desempate</span>
+                  </Button>
+                </div>
+              )}
+
               {/* Summary Header Strip (4 clean KPIs) */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0">
                 {/* 1. Leader / Champion */}
@@ -1438,13 +1541,25 @@ export const ResultsModal = () => {
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="text-[11px] text-amber-800 dark:text-amber-300/90 font-medium truncate">
-                      {isSeasonFinished ? 'Campeão' : 'Líder Atual'}
+                      {isSeasonFinished
+                        ? currentSeason?.tiebreaker
+                          ? 'Campeão · Desempate'
+                          : currentSeasonTieSummary?.isTied
+                          ? 'Empate na Liderança'
+                          : 'Campeão'
+                        : 'Líder Atual'}
                     </p>
                     <p className="text-sm font-semibold text-[var(--studio-text)] truncate">
-                      {leaderParticipant ? leaderParticipant.name : '-'}
+                      {isSeasonFinished && !currentSeason?.tiebreaker && currentSeasonTieSummary?.isTied
+                        ? `${currentSeasonTieSummary.tiedLeaders.length} empatados`
+                        : leaderParticipant
+                        ? leaderParticipant.name
+                        : '-'}
                     </p>
                     <p className="text-[11px] text-amber-800/90 dark:text-amber-300/80 font-mono tabular-nums truncate">
-                      {leaderParticipant
+                      {isSeasonFinished && !currentSeason?.tiebreaker && currentSeasonTieSummary?.isTied
+                        ? `${currentSeasonTieSummary.topWinsCount} vit. cada`
+                        : leaderParticipant
                         ? `${leaderParticipant.winsCount} vit. · ${leaderParticipant.winRate.toFixed(1)}%`
                         : 'Sem vitórias'}
                     </p>
@@ -1631,7 +1746,19 @@ export const ResultsModal = () => {
                 ) : (
                   filteredDrySpellList.map((st) => {
                     const trueRank = classificationRankMap.get(st.name.toLowerCase()) ?? 1;
+                    const isTiebreakerWinner =
+                      isSeasonFinished &&
+                      Boolean(currentSeason?.tiebreaker) &&
+                      st.name.trim().toLowerCase() ===
+                        currentSeason!.tiebreaker!.winnerName.trim().toLowerCase();
+                    const isTiedFirstUnresolved =
+                      isSeasonFinished &&
+                      !currentSeason?.tiebreaker &&
+                      Boolean(currentSeasonTieSummary?.isTied) &&
+                      st.winsCount > 0 &&
+                      st.winsCount === currentSeasonTieSummary!.topWinsCount;
                     const isLeader =
+                      !isTiedFirstUnresolved &&
                       leaderParticipant !== null &&
                       st.winsCount > 0 &&
                       st.name.toLowerCase() === leaderParticipant.name.toLowerCase();
@@ -1645,6 +1772,8 @@ export const ResultsModal = () => {
                         i18n={i18n}
                         isSeasonActive={isSeasonActive}
                         isLeader={isLeader}
+                        isTiebreakerWinner={isTiebreakerWinner}
+                        isTiedFirstUnresolved={isTiedFirstUnresolved}
                       />
                     );
                   })

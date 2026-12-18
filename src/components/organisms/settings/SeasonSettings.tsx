@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, Trash2, Calendar, Power, Edit2, X, Check } from 'lucide-react';
+import { Plus, Trash2, Calendar, Power, Edit2, X, Check, Scale, Crown } from 'lucide-react';
 import { useAppStore } from '../../../store/useAppStore';
 import { Season } from '../../../types';
+import { analyzeSeasonTie, isSeasonEnded } from '../../../utils/seasonUtils';
 import { Button } from '../../atoms/Button';
 import { Input } from '../../atoms/Input';
 
@@ -10,6 +11,9 @@ export const SeasonSettings = () => {
   const { t } = useTranslation();
   const seasons = useAppStore(s => s.seasons);
   const setSeasons = useAppStore(s => s.setSeasons);
+  const results = useAppStore(s => s.results);
+  const items = useAppStore(s => s.items);
+  const setTiebreakerSeasonId = useAppStore(s => s.setTiebreakerSeasonId);
   const balanceScope = useAppStore(s => s.balanceScope);
   const setBalanceScope = useAppStore(s => s.setBalanceScope);
 
@@ -58,12 +62,28 @@ export const SeasonSettings = () => {
     }
 
     if (editingSeasonId) {
-      setSeasons(seasons.map(s => s.id === editingSeasonId ? {
-        ...s,
-        name: newSeasonName.trim(),
-        startDate,
-        endDate
-      } : s));
+      let closedSeasonForTieCheck: Season | null = null;
+      setSeasons(seasons.map(s => {
+        if (s.id !== editingSeasonId) return s;
+        const updated: Season = {
+          ...s,
+          name: newSeasonName.trim(),
+          startDate,
+          endDate,
+        };
+        if (!endDate) {
+          delete updated.tiebreaker;
+        } else if (isSeasonEnded(updated) && !updated.tiebreaker) {
+          closedSeasonForTieCheck = updated;
+        }
+        return updated;
+      }));
+      if (closedSeasonForTieCheck) {
+        const tieInfo = analyzeSeasonTie(closedSeasonForTieCheck, results, items);
+        if (tieInfo.isTied) {
+          setTiebreakerSeasonId((closedSeasonForTieCheck as Season).id);
+        }
+      }
     } else {
       let updatedSeasons = seasons;
 
@@ -84,6 +104,13 @@ export const SeasonSettings = () => {
       };
 
       setSeasons([...updatedSeasons, newSeason]);
+
+      if (isSeasonEnded(newSeason)) {
+        const tieInfo = analyzeSeasonTie(newSeason, results, items);
+        if (tieInfo.isTied) {
+          setTiebreakerSeasonId(newSeason.id);
+        }
+      }
     }
 
     resetForm();
@@ -91,8 +118,27 @@ export const SeasonSettings = () => {
 
   const handleCloseSeason = (id: string) => {
     const now = Date.now();
-    setSeasons(seasons.map(s => s.id === id ? { ...s, endDate: now } : s));
+    const targetSeason = seasons.find(s => s.id === id);
+    if (!targetSeason) return;
+
+    const closedSeason: Season = { ...targetSeason, endDate: now };
+    setSeasons(seasons.map(s => s.id === id ? closedSeason : s));
+
+    const tieInfo = analyzeSeasonTie(closedSeason, results, items);
+    if (tieInfo.isTied && !closedSeason.tiebreaker) {
+      setTiebreakerSeasonId(closedSeason.id);
+    }
   };
+
+  const seasonTieMap = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof analyzeSeasonTie>>();
+    seasons.forEach((s) => {
+      if (isSeasonEnded(s)) {
+        map.set(s.id, analyzeSeasonTie(s, results, items));
+      }
+    });
+    return map;
+  }, [seasons, results, items]);
 
   const handleDeleteSeason = (id: string) => {
     setSeasonToDelete(id);
@@ -238,12 +284,19 @@ export const SeasonSettings = () => {
           ) : (
             [...seasons].reverse().map(season => {
               const isActive = !season.endDate;
+              const ended = isSeasonEnded(season);
+              const tieInfo = ended ? seasonTieMap.get(season.id) : undefined;
+              const hasTiebreaker = Boolean(season.tiebreaker);
+              const needsTiebreaker = ended && !hasTiebreaker && Boolean(tieInfo?.isTied);
+
               return (
                 <div
                   key={season.id}
                   className={`p-3.5 rounded-lg border transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                     isActive
                       ? 'bg-[var(--studio-accent-soft)] border-[var(--studio-accent)]/40'
+                      : needsTiebreaker
+                      ? 'bg-amber-500/[0.06] border-amber-500/40'
                       : 'bg-[var(--studio-surface-elevated)] border-[var(--studio-border)]'
                   }`}
                 >
@@ -255,11 +308,28 @@ export const SeasonSettings = () => {
                           · {t('settings.seasons.active')}
                         </span>
                       )}
+                      {needsTiebreaker && (
+                        <span className="text-xs font-semibold text-amber-700 dark:text-amber-300 flex items-center gap-1">
+                          · <Scale size={12} className="shrink-0" />
+                          <span>
+                            Empate em 1º ({tieInfo?.tiedLeaders.length} com {tieInfo?.topWinsCount} vit.)
+                          </span>
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-[var(--studio-text-muted)] mt-1 flex items-center gap-1.5 font-mono tabular-nums">
                       <Calendar size={12} className="shrink-0" />
                       <span>{formatDate(season.startDate)} — {season.endDate ? formatDate(season.endDate) : t('settings.seasons.now')}</span>
                     </p>
+                    {hasTiebreaker && season.tiebreaker && (
+                      <p className="text-xs text-amber-800 dark:text-amber-300 mt-1.5 flex items-center gap-1.5 flex-wrap">
+                        <Crown size={12} className="shrink-0" />
+                        <span>
+                          Desempate ({season.tiebreaker.method === 'wheel' ? 'Roleta' : 'Manual'}) · Campeão:{' '}
+                          <strong className="text-[var(--studio-text)]">{season.tiebreaker.winnerName}</strong>
+                        </span>
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
@@ -285,6 +355,18 @@ export const SeasonSettings = () => {
                       </div>
                     ) : (
                       <>
+                        {ended && (needsTiebreaker || hasTiebreaker) && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={needsTiebreaker ? 'amber' : 'secondary'}
+                            onClick={() => setTiebreakerSeasonId(season.id)}
+                            className="gap-1.5 text-xs whitespace-nowrap"
+                          >
+                            <Scale size={13} />
+                            <span>{needsTiebreaker ? 'Desempatar' : 'Editar desempate'}</span>
+                          </Button>
+                        )}
                         <button
                           type="button"
                           onClick={() => handleEditSeason(season)}

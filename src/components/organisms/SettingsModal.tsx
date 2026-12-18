@@ -14,15 +14,16 @@ export const SettingsModal = () => {
   const setIsSettingsOpen = useAppStore(s => s.setIsSettingsOpen);
   const settingsTab = useAppStore(s => s.settingsTab);
   const setSettingsTab = useAppStore(s => s.setSettingsTab);
+  const tiebreakerSeasonId = useAppStore(s => s.tiebreakerSeasonId);
 
   useEffect(() => {
-    if (!isSettingsOpen) return;
+    if (!isSettingsOpen || tiebreakerSeasonId) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setIsSettingsOpen(false);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isSettingsOpen, setIsSettingsOpen]);
+  }, [isSettingsOpen, tiebreakerSeasonId, setIsSettingsOpen]);
 
   if (!isSettingsOpen) return null;
 

@@ -488,5 +488,37 @@
   },
   "testMode": {
     "button": "Modo de Teste"
+  },
+  "tiebreaker": {
+    "title": "Desempate da Temporada",
+    "tiedSummary": "{{count}} empatados com {{wins}} vitória(s)",
+    "alreadyResolved": "Desempate registrado nesta temporada",
+    "championLabel": "Vencedor oficial",
+    "methodWheel": "Rodada na Roleta",
+    "methodManual": "Desempate Manual",
+    "remove": "Remover desempate",
+    "tabWheel": "Rodada de Desempate",
+    "tabManual": "Desempate Manual",
+    "spinBtn": "Girar Desempate",
+    "spinAgain": "Girar novamente",
+    "spinning": "Sorteando desempate...",
+    "contendersTitle": "Participantes na Disputa",
+    "wheelResultLabel": "Vencedor da Rodada de Desempate",
+    "confirmChampion": "Confirmar Campeão",
+    "mainWheelDesc": "A rodada será executada na roleta principal apenas com os empatados, usando o formato selecionado no topo, sem alterar o placar da temporada.",
+    "launchMainWheel": "Ir para a Roleta Principal",
+    "hudLabel": "Desempate",
+    "hudTiedCount": "{{count}} empatados ({{wins}} vit.)",
+    "manualSwitch": "Desempate Manual",
+    "manualShort": "Manual",
+    "cancelRound": "Cancelar desempate",
+    "notEnoughContenders": "São necessários pelo menos 2 participantes para executar uma rodada na roleta.",
+    "useManualFallback": "Você pode usar a opção de Desempate Manual para definir o vencedor diretamente.",
+    "manualDesc": "Selecione quem venceu o desempate realizado por métodos externos fora da roleta.",
+    "showOnlyTied": "Mostrar só empatados",
+    "showAllParticipants": "Ver todos da temporada",
+    "manualNoteLabel": "Método ou observação (opcional)",
+    "manualNotePlaceholder": "Ex: Cara ou coroa, votação da equipe, sorteio externo...",
+    "confirmManual": "Confirmar Vencedor Manual"
   }
 }

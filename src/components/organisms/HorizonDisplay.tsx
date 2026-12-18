@@ -31,15 +31,19 @@ export const HorizonDisplay = () => {
   const winner = useAppStore(s => s.winner);
   const setWinner = useAppStore(s => s.setWinner);
   const autoRemoveWinner = useAppStore(s => s.autoRemoveWinner);
+  const activeSeasonTiebreaker = useAppStore(s => s.activeSeasonTiebreaker);
+  const confirmSeasonTiebreakerWinner = useAppStore(s => s.confirmSeasonTiebreakerWinner);
 
   const { validItems, slices } = useWheelData();
   const { spinWheel, handleRemoveItem, stopWinSound } = useWheelActions();
 
-  const isFinalRound = eliminationMode && validItems.length === 2;
+  const isTiebreaker = Boolean(activeSeasonTiebreaker);
+  const effectiveElimination = !isTiebreaker && eliminationMode;
+  const isFinalRound = effectiveElimination && validItems.length === 2;
   let actualSpinTime = isFinalRound
     ? spinTime
-    : (eliminationMode ? eliminationSpinTime : spinTime);
-  const spinRange = getSpinTimeRanges('classic', !isFinalRound && eliminationMode);
+    : (effectiveElimination ? eliminationSpinTime : spinTime);
+  const spinRange = getSpinTimeRanges('classic', !isFinalRound && effectiveElimination);
   actualSpinTime = Math.max(spinRange.min, Math.min(spinRange.max, actualSpinTime));
 
   const [currentRotation, setCurrentRotation] = useState(rotation);
@@ -208,7 +212,11 @@ export const HorizonDisplay = () => {
         {!isSpinning && winner && (
           <div className="flex flex-col items-center gap-3 animate-in slide-in-from-bottom-3 fade-in duration-200">
             <h3 className="text-emerald-400 font-bold text-lg uppercase tracking-wider">
-              {winner.type === 'grand_winner' ? t('horizonDisplay.grandWinner') : t('horizonDisplay.winner')}
+              {isTiebreaker
+                ? `Desempate · ${activeSeasonTiebreaker!.seasonName}`
+                : winner.type === 'grand_winner'
+                ? t('horizonDisplay.grandWinner')
+                : t('horizonDisplay.winner')}
             </h3>
             <div className="flex items-center justify-center gap-3">
               <Button
@@ -218,6 +226,10 @@ export const HorizonDisplay = () => {
                   e.stopPropagation();
                   stopWinSound();
                   const state = useAppStore.getState();
+                  if (state.activeSeasonTiebreaker) {
+                    setWinner(null);
+                    return;
+                  }
                   if (winner.drawId) {
                     state.setResults(prev => prev.filter(r => r.drawId !== winner.drawId));
                   }
@@ -229,7 +241,7 @@ export const HorizonDisplay = () => {
                 className="gap-1.5 min-w-[140px]"
               >
                 <X size={16} />
-                {t('horizonDisplay.reject')}
+                {isTiebreaker ? t('tiebreaker.spinAgain', 'Girar novamente') : t('horizonDisplay.reject')}
               </Button>
               <Button
                 variant="success"
@@ -238,6 +250,10 @@ export const HorizonDisplay = () => {
                   e.stopPropagation();
                   stopWinSound();
                   const state = useAppStore.getState();
+                  if (state.activeSeasonTiebreaker) {
+                    confirmSeasonTiebreakerWinner(winner);
+                    return;
+                  }
                   if (winner.type === 'grand_winner' || state.eliminationMode) {
                     state.resetEliminationBattle();
                     setWinner(null);
@@ -251,7 +267,7 @@ export const HorizonDisplay = () => {
                 className="gap-1.5 min-w-[140px]"
               >
                 <Check size={16} />
-                {t('horizonDisplay.accept')}
+                {isTiebreaker ? t('tiebreaker.confirmChampion', 'Confirmar Campeão') : t('horizonDisplay.accept')}
               </Button>
             </div>
           </div>

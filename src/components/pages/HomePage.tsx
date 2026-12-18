@@ -21,6 +21,7 @@ import { useGameLoop } from '../../hooks/useGameLoop';
 import { EliminationFeed } from '../organisms/EliminationFeed';
 import { GraveyardModal } from '../organisms/GraveyardModal';
 import { EliminationPopup } from '../organisms/EliminationPopup';
+import { SeasonTiebreakerModal } from '../organisms/SeasonTiebreakerModal';
 
 export const HomePage = () => {
   const winner = useAppStore(s => s.winner);
@@ -76,6 +77,7 @@ export const HomePage = () => {
       <ExportModal />
       <GraveyardModal />
       <EliminationPopup />
+      <SeasonTiebreakerModal />
       {winner && showConfetti && winner.isEliminated !== true && <Confetti />}
     </div>
   );

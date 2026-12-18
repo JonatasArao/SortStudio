@@ -1,8 +1,28 @@
+export interface SeasonTiebreaker {
+  winnerName: string;
+  winnerColor?: string;
+  tiedParticipants: string[];
+  tiedWinsCount: number;
+  method: 'wheel' | 'manual';
+  resolvedAt: number;
+  note?: string;
+}
+
 export interface Season {
   id: string;
   name: string;
   startDate: number;
   endDate?: number;
+  tiebreaker?: SeasonTiebreaker;
+}
+
+export interface ActiveSeasonTiebreaker {
+  seasonId: string;
+  seasonName: string;
+  tiedParticipants: string[];
+  tiedWinsCount: number;
+  contenders: Item[];
+  sourceModal?: 'results' | 'settings';
 }
 
 export interface EliminatedRecord {

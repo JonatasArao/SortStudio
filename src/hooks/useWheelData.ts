@@ -21,11 +21,19 @@ export const useWheelData = () => {
   const eliminationMode = useAppStore(state => state.eliminationMode);
   const results = useAppStore(state => state.results);
   const wheelType = useAppStore(state => state.wheelType);
+  const activeSeasonTiebreaker = useAppStore(state => state.activeSeasonTiebreaker);
 
   const scopedResults = useMemo(() => filterResultsByScope(results, seasons, balanceScope), [results, seasons, balanceScope]);
 
   const validItems = useMemo(
     () => {
+      if (activeSeasonTiebreaker && activeSeasonTiebreaker.contenders.length >= 2) {
+        return activeSeasonTiebreaker.contenders.map((item) => ({
+          ...item,
+          enabled: true,
+          weight: 1,
+        }));
+      }
       const filtered = items.filter((i) => i && typeof i.text === 'string' && i.text.trim() !== "" && i.enabled);
       return calculateWeights(
         filtered,
@@ -43,7 +51,7 @@ export const useWheelData = () => {
         balanceDirection
       );
     },
-    [items, pitySystemEnabled, balanceWeightsByWins,
+    [activeSeasonTiebreaker, items, pitySystemEnabled, balanceWeightsByWins,
         balanceWeightsMode, balanceDirection, showPitySystemVisually, eliminationMode, scopedResults, wheelType, ignoreNewItemWeight, newItemWeightMode, antiRepetitionEnabled, antiRepetitionCount],
   );
 

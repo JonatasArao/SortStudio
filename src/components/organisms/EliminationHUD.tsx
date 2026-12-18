@@ -16,6 +16,7 @@ import { useWheelActions } from '../../hooks/useWheelActions';
 export const EliminationHUD = () => {
   const [confirmReset, setConfirmReset] = useState(false);
   const eliminationMode = useAppStore(s => s.eliminationMode);
+  const activeSeasonTiebreaker = useAppStore(s => s.activeSeasonTiebreaker);
   const eliminationRound = useAppStore(s => s.eliminationRound);
   const eliminatedHistory = useAppStore(s => s.eliminatedHistory);
   const isAutoEliminating = useAppStore(s => s.isAutoEliminating);
@@ -40,7 +41,7 @@ export const EliminationHUD = () => {
   const isFinalTwo = survivors.length === 2;
   const hasEnded = survivors.length <= 1;
 
-  if (!eliminationMode) return null;
+  if (!eliminationMode || activeSeasonTiebreaker) return null;
 
   const handleToggleAuto = () => {
     if (isAutoEliminating || autoContinueElimination) {

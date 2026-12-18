@@ -978,14 +978,16 @@ export const RaceDisplay = () => {
     stopRaceAudio();
     const state = useAppStore.getState();
     const currentWinner = state.winner;
-    if (currentWinner?.drawId) {
+    if (!state.activeSeasonTiebreaker && currentWinner?.drawId) {
       state.setResults((prev) => prev.filter((r) => r.drawId !== currentWinner.drawId));
     }
     setIsRaceReplayActive(false);
     setIsPaused(false);
     setPlaybackSpeed(1);
     setFinishBanner(HIDDEN_FINISH_BANNER);
-    if (currentWinner?.type === 'grand_winner' || state.eliminationMode) {
+    if (state.activeSeasonTiebreaker) {
+      state.setWinner(null);
+    } else if (currentWinner?.type === 'grand_winner' || state.eliminationMode) {
       state.resetEliminationBattle();
     } else {
       state.setWinner(null);

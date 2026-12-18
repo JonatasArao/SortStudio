@@ -488,5 +488,37 @@
   },
   "testMode": {
     "button": "Test Mode"
+  },
+  "tiebreaker": {
+    "title": "Season Tiebreaker",
+    "tiedSummary": "{{count}} tied with {{wins}} win(s)",
+    "alreadyResolved": "Tiebreaker recorded for this season",
+    "championLabel": "Official winner",
+    "methodWheel": "Wheel Round",
+    "methodManual": "Manual Tiebreaker",
+    "remove": "Remove tiebreaker",
+    "tabWheel": "Tiebreaker Spin",
+    "tabManual": "Manual Tiebreaker",
+    "spinBtn": "Spin Tiebreaker",
+    "spinAgain": "Spin again",
+    "spinning": "Spinning tiebreaker...",
+    "contendersTitle": "Contenders",
+    "wheelResultLabel": "Tiebreaker Round Winner",
+    "confirmChampion": "Confirm Champion",
+    "mainWheelDesc": "The round will run on the main wheel with only the tied participants using the format selected at the top, without altering season win counts.",
+    "launchMainWheel": "Go to Main Wheel",
+    "hudLabel": "Tiebreaker",
+    "hudTiedCount": "{{count}} tied ({{wins}} wins)",
+    "manualSwitch": "Manual Tiebreaker",
+    "manualShort": "Manual",
+    "cancelRound": "Cancel tiebreaker",
+    "notEnoughContenders": "At least 2 participants are required to spin the tiebreaker wheel.",
+    "useManualFallback": "You can use the Manual Tiebreaker tab to select the winner directly.",
+    "manualDesc": "Select the winner decided by external methods outside the wheel.",
+    "showOnlyTied": "Show tied only",
+    "showAllParticipants": "Show all season participants",
+    "manualNoteLabel": "Method or note (optional)",
+    "manualNotePlaceholder": "Ex: Coin toss, team vote, external draw...",
+    "confirmManual": "Confirm Manual Winner"
   }
 }

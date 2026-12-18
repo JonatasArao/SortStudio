@@ -61,11 +61,26 @@ export function diffCalendarDays(newerTs: number, olderTs: number): number {
 
 /**
  * Compares two participants when classifying/ranking by victories.
- * Rule: More victories is better ranked.
- * Tiebreaker: Whoever has the oldest last win ("quem tem a última vitória mais antiga",
- * meaning who reached that number of victories first) is better ranked.
+ * Rule:
+ * 1. If a season tiebreaker winner is specified, that participant takes 1st place.
+ * 2. More victories is better ranked.
+ * 3. Tiebreaker: Whoever has the oldest last win ("quem tem a última vitória mais antiga",
+ *    meaning who reached that number of victories first) is better ranked.
  */
-export function compareParticipantsByWins(a: ParticipantStat, b: ParticipantStat): number {
+export function compareParticipantsByWins(
+  a: ParticipantStat,
+  b: ParticipantStat,
+  tiebreakerWinnerName?: string | null,
+): number {
+  if (tiebreakerWinnerName) {
+    const normalizedWinner = tiebreakerWinnerName.trim().toLowerCase();
+    const aIsTieWinner = a.name.trim().toLowerCase() === normalizedWinner;
+    const bIsTieWinner = b.name.trim().toLowerCase() === normalizedWinner;
+    if (aIsTieWinner !== bIsTieWinner) {
+      return aIsTieWinner ? -1 : 1;
+    }
+  }
+
   // 1. More wins is better
   if (b.winsCount !== a.winsCount) {
     return b.winsCount - a.winsCount;
