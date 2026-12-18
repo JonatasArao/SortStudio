@@ -1,12 +1,12 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { X, Check, ListOrdered, Trophy, Download, AlertCircle, Trash2, Crown, ChevronDown, ChevronUp, ArrowDown, ArrowUp, Flame, Clock, Search, Sparkles, SortDesc, SortAsc, Users, Zap, History, Scale } from 'lucide-react';
+import { X, Check, ListOrdered, Trophy, Download, AlertCircle, Trash2, Crown, ChevronDown, ChevronUp, ArrowDown, ArrowUp, Flame, Clock, Search, Sparkles, SortDesc, SortAsc, Users, Zap, History, Scale, Activity } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '../../store/useAppStore';
 import { ResultItem } from '../molecules/ResultItem';
 import { Button } from '../atoms/Button';
 import { Input } from '../atoms/Input';
 import { Toggle } from '../atoms/Toggle';
-import { getParticipantStats, ParticipantStat, compareParticipantsByWins, DrawParticipationTick } from '../../utils/statsUtils';
+import { getParticipantStats, getGroupWinIntervalStats, ParticipantStat, compareParticipantsByWins, DrawParticipationTick } from '../../utils/statsUtils';
 import { analyzeSeasonTie } from '../../utils/seasonUtils';
 import { SeasonPosterModal } from './SeasonPosterModal';
 
@@ -46,6 +46,7 @@ const RankingItem = ({
   isLeader,
   isTiebreakerWinner = false,
   isTiedFirstUnresolved = false,
+  sortMode = 'wins',
 }: {
   st: ParticipantStat;
   rank: number;
@@ -55,6 +56,7 @@ const RankingItem = ({
   isLeader: boolean;
   isTiebreakerWinner?: boolean;
   isTiedFirstUnresolved?: boolean;
+  sortMode?: 'wins' | 'current_spell' | 'record_spell' | 'avg_interval' | 'interval_stddev' | 'name';
 }) => {
   const [expanded, setExpanded] = useState(false);
   const [historyOrder, setHistoryOrder] = useState<'desc' | 'asc'>('desc');
@@ -216,7 +218,41 @@ const RankingItem = ({
             </div>
           </div>
 
-          {isSeasonActive && (
+          {(sortMode === 'avg_interval' || sortMode === 'interval_stddev') ? (
+            <div
+              className="hidden xs:flex sm:flex px-2.5 py-1 rounded-md border text-[11px] items-center gap-1 font-mono tabular-nums whitespace-nowrap bg-[var(--studio-input)] text-[var(--studio-text-secondary)] border-[var(--studio-border)]"
+              title={
+                sortMode === 'avg_interval'
+                  ? st.avgDrawsBetweenWins !== null
+                    ? `Média de ${st.avgDrawsBetweenWins} sorteios entre vitórias`
+                    : 'Requer 2+ vitórias'
+                  : st.stdDevDrawsBetweenWins !== null
+                  ? `Desvio padrão de ±${st.stdDevDrawsBetweenWins} sorteios entre vitórias`
+                  : 'Requer 3+ vitórias'
+              }
+            >
+              <Activity size={11} />
+              {sortMode === 'avg_interval' ? (
+                <span>
+                  {st.avgDrawsBetweenWins !== null
+                    ? `~${st.avgDrawsBetweenWins} sort.${st.avgDaysBetweenWins !== null ? ` · ${st.avgDaysBetweenWins}d` : ''}`
+                    : st.hasWon
+                    ? '1 vit.'
+                    : '0 vit.'}
+                </span>
+              ) : (
+                <span>
+                  {st.stdDevDrawsBetweenWins !== null
+                    ? `±${st.stdDevDrawsBetweenWins} sort.${st.stdDevDaysBetweenWins !== null ? ` · ±${st.stdDevDaysBetweenWins}d` : ''}`
+                    : st.winsCount === 2
+                    ? '1 interv.'
+                    : st.hasWon
+                    ? '1 vit.'
+                    : '0 vit.'}
+                </span>
+              )}
+            </div>
+          ) : isSeasonActive && (
             <div
               className={`hidden xs:flex sm:flex px-2.5 py-1 rounded-md border text-[11px] items-center gap-1 font-mono tabular-nums whitespace-nowrap ${
                 st.currentStreak >= 2
@@ -318,30 +354,30 @@ const RankingItem = ({
               </span>
             </div>
 
-            {/* 4. Sequência de Vitórias */}
+            {/* 4. Desvio Entre Vitórias */}
             <div className="bg-[var(--studio-card)] p-3 flex flex-col justify-between">
               <span className="text-[11px] text-[var(--studio-text-muted)] font-medium">
-                Sequência de Vitórias
+                Desvio Entre Vitórias
               </span>
-              <span
-                className={`text-base font-mono tabular-nums font-semibold mt-1 ${
-                  st.maxStreak >= 2 ? 'text-amber-700 dark:text-amber-300' : 'text-[var(--studio-text)]'
-                }`}
-              >
-                {st.hasWon
+              <span className="text-base font-mono tabular-nums font-semibold text-[var(--studio-text)] mt-1">
+                {st.stdDevDrawsBetweenWins !== null
+                  ? `± ${st.stdDevDrawsBetweenWins} sort.`
+                  : st.winsCount === 2
+                  ? '1 intervalo'
+                  : '—'}
+              </span>
+              <span className="text-[11px] text-[var(--studio-text-muted)] font-mono tabular-nums mt-0.5">
+                {st.stdDevDrawsBetweenWins !== null
+                  ? st.stdDevDaysBetweenWins !== null
+                    ? `Desvio de ± ${st.stdDevDaysBetweenWins}d${st.maxStreak >= 2 ? ` · Seq. máx: ${st.maxStreak}` : ''}`
+                    : `Variação entre vitórias${st.maxStreak >= 2 ? ` · Seq. máx: ${st.maxStreak}` : ''}`
+                  : st.winsCount === 2
                   ? st.maxStreak >= 2
-                    ? `${st.maxStreak} seguidas`
-                    : '1 vitória'
-                  : '0'}
-              </span>
-              <span className="text-[11px] text-[var(--studio-text-muted)] mt-0.5">
-                {!st.hasWon
-                  ? 'Sem sequência'
-                  : st.currentStreak >= 2
-                  ? `Ativa agora: ${st.currentStreak} seguidas`
-                  : st.maxStreak >= 2
-                  ? 'Maior sequência consecutiva'
-                  : 'Sem vitórias seguidas'}
+                    ? `Seq. de ${st.maxStreak} seguidas · 3+ p/ desvio`
+                    : 'Requer 3+ vitórias p/ desvio'
+                  : st.hasWon
+                  ? 'Requer 2+ vitórias'
+                  : 'Sem vitórias'}
               </span>
             </div>
 
@@ -679,7 +715,7 @@ export const ResultsModal = () => {
   const [isFilterCollapsed, setIsFilterCollapsed] = useState(true);
 
   const [drySpellSearch, setDrySpellSearch] = useState('');
-  const [drySpellSort, setDrySpellSort] = useState<'wins' | 'current_spell' | 'record_spell' | 'max_streak' | 'name'>('wins');
+  const [drySpellSort, setDrySpellSort] = useState<'wins' | 'current_spell' | 'record_spell' | 'avg_interval' | 'interval_stddev' | 'name'>('wins');
   const [drySpellOrder, setDrySpellOrder] = useState<'asc' | 'desc'>('desc');
   const [drySpellOnlyOnWheel, setDrySpellOnlyOnWheel] = useState(false);
 
@@ -795,14 +831,9 @@ export const ResultsModal = () => {
     })[0];
   }, [scopedRankingStats]);
 
-  const topStreakParticipant = useMemo(() => {
-    const list = scopedRankingStats.filter(p => p.hasWon && p.maxStreak > 0);
-    if (list.length === 0) return null;
-    return [...list].sort((a, b) => {
-      if (b.maxStreak !== a.maxStreak) return b.maxStreak - a.maxStreak;
-      return b.winsCount - a.winsCount;
-    })[0];
-  }, [scopedRankingStats]);
+  const groupIntervalStats = useMemo(() => {
+    return getGroupWinIntervalStats(scopedRankingStats, filteredResults);
+  }, [scopedRankingStats, filteredResults]);
 
   const recordDrySpellParticipant = useMemo(() => {
     const list = scopedRankingStats.filter(p => p.hasWon);
@@ -842,11 +873,31 @@ export const ResultsModal = () => {
         return drySpellOrder === 'desc' ? res : -res;
       }
 
-      if (drySpellSort === 'current_spell' || drySpellSort === 'record_spell' || drySpellSort === 'max_streak') {
+      if (drySpellSort === 'current_spell' || drySpellSort === 'record_spell') {
         if (a.hasWon !== b.hasWon) {
           return a.hasWon ? -1 : 1;
         }
         if (!a.hasWon && !b.hasWon) {
+          return a.name.localeCompare(b.name);
+        }
+      }
+
+      if (drySpellSort === 'avg_interval') {
+        const aValid = a.avgDrawsBetweenWins !== null;
+        const bValid = b.avgDrawsBetweenWins !== null;
+        if (aValid !== bValid) return aValid ? -1 : 1;
+        if (!aValid && !bValid) {
+          if (b.winsCount !== a.winsCount) return b.winsCount - a.winsCount;
+          return a.name.localeCompare(b.name);
+        }
+      }
+
+      if (drySpellSort === 'interval_stddev') {
+        const aValid = a.stdDevDrawsBetweenWins !== null;
+        const bValid = b.stdDevDrawsBetweenWins !== null;
+        if (aValid !== bValid) return aValid ? -1 : 1;
+        if (!aValid && !bValid) {
+          if (b.winsCount !== a.winsCount) return b.winsCount - a.winsCount;
           return a.name.localeCompare(b.name);
         }
       }
@@ -858,9 +909,14 @@ export const ResultsModal = () => {
       } else if (drySpellSort === 'record_spell') {
         comp = a.maxDrawsWithoutWin - b.maxDrawsWithoutWin;
         if (comp === 0) comp = a.maxDaysWithoutWin - b.maxDaysWithoutWin;
-      } else if (drySpellSort === 'max_streak') {
-        comp = a.maxStreak - b.maxStreak;
-        if (comp === 0) comp = a.winsCount - b.winsCount;
+      } else if (drySpellSort === 'avg_interval') {
+        comp = (a.avgDrawsBetweenWins ?? 0) - (b.avgDrawsBetweenWins ?? 0);
+        if (comp === 0) comp = (a.avgDaysBetweenWins ?? 0) - (b.avgDaysBetweenWins ?? 0);
+        if (comp === 0) comp = b.winsCount - a.winsCount;
+      } else if (drySpellSort === 'interval_stddev') {
+        comp = (a.stdDevDrawsBetweenWins ?? 0) - (b.stdDevDrawsBetweenWins ?? 0);
+        if (comp === 0) comp = (a.stdDevDaysBetweenWins ?? 0) - (b.stdDevDaysBetweenWins ?? 0);
+        if (comp === 0) comp = b.winsCount - a.winsCount;
       } else if (drySpellSort === 'name') {
         comp = a.name.localeCompare(b.name);
       }
@@ -1584,24 +1640,95 @@ export const ResultsModal = () => {
                   </div>
                 </div>
 
-                {/* 3. Longest Current Dry Spell (Active) or Best Streak (Finished) */}
+                {/* 3. Longest Current Dry Spell (Active) or Win Interval Mean & StdDev (Finished) */}
                 {isSeasonFinished ? (
-                  <div className="bg-[var(--studio-card)] border border-[var(--studio-border)] rounded-xl px-3 py-2.5 flex items-center gap-2.5">
+                  <div
+                    className="bg-[var(--studio-card)] border border-[var(--studio-border)] rounded-xl px-3 py-2.5 flex items-center gap-2.5"
+                    title={
+                      groupIntervalStats.avgDrawsBetweenWins !== null
+                        ? `Média de ${groupIntervalStats.avgDrawsBetweenWins} sorteios${
+                            groupIntervalStats.stdDevDrawsBetweenWins !== null
+                              ? ` (±${groupIntervalStats.stdDevDrawsBetweenWins})`
+                              : ''
+                          }${
+                            groupIntervalStats.avgDaysBetweenWins !== null
+                              ? ` · ${groupIntervalStats.avgDaysBetweenWins} dias${
+                                  groupIntervalStats.stdDevDaysBetweenWins !== null
+                                    ? ` (±${groupIntervalStats.stdDevDaysBetweenWins}d)`
+                                    : ''
+                                }`
+                              : ''
+                          } entre vitórias`
+                        : undefined
+                    }
+                  >
                     <div className="p-1.5 bg-emerald-500/12 rounded-lg border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 shrink-0">
-                      <Zap size={15} />
+                      <Activity size={15} />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="text-[11px] text-[var(--studio-text-muted)] font-medium truncate">
-                        Maior Sequência
-                      </p>
-                      <p className="text-sm font-semibold text-[var(--studio-text)] truncate">
-                        {topStreakParticipant ? topStreakParticipant.name : '-'}
-                      </p>
-                      <p className="text-[11px] text-[var(--studio-text-muted)] font-mono tabular-nums truncate">
-                        {topStreakParticipant
-                          ? `${topStreakParticipant.maxStreak} ${topStreakParticipant.maxStreak === 1 ? 'vitória' : 'seguidas'}`
-                          : '—'}
-                      </p>
+                      {groupIntervalStats.avgDrawsBetweenWins !== null ? (
+                        groupIntervalStats.avgDaysBetweenWins !== null &&
+                        (groupIntervalStats.avgDaysBetweenWins > 0 ||
+                          (groupIntervalStats.stdDevDaysBetweenWins ?? 0) > 0) ? (
+                          <>
+                            <p className="text-[11px] text-[var(--studio-text-muted)] font-medium truncate">
+                              Intervalo de Vitórias
+                            </p>
+                            <p className="text-sm font-semibold text-[var(--studio-text)] font-mono tabular-nums truncate">
+                              {groupIntervalStats.avgDaysBetweenWins}d
+                              {groupIntervalStats.stdDevDaysBetweenWins !== null
+                                ? ` (±${groupIntervalStats.stdDevDaysBetweenWins}d)`
+                                : ''}
+                            </p>
+                            <p className="text-[11px] text-[var(--studio-text-muted)] font-mono tabular-nums truncate">
+                              {groupIntervalStats.avgDrawsBetweenWins} sort.
+                              {groupIntervalStats.stdDevDrawsBetweenWins !== null
+                                ? ` (±${groupIntervalStats.stdDevDrawsBetweenWins})`
+                                : ''}
+                            </p>
+                          </>
+                        ) : (
+                          <>
+                            <p className="text-[11px] text-[var(--studio-text-muted)] font-medium truncate">
+                              Intervalo de Vitórias
+                            </p>
+                            <p className="text-sm font-semibold text-[var(--studio-text)] font-mono tabular-nums truncate">
+                              {groupIntervalStats.avgDrawsBetweenWins} sort.
+                            </p>
+                            <p className="text-[11px] text-[var(--studio-text-muted)] font-mono tabular-nums truncate">
+                              {groupIntervalStats.stdDevDrawsBetweenWins !== null
+                                ? `Desvio ±${groupIntervalStats.stdDevDrawsBetweenWins} sort.`
+                                : `${groupIntervalStats.intervalCount} intervalo`}
+                            </p>
+                          </>
+                        )
+                      ) : groupIntervalStats.avgDaysBetweenDraws !== null ? (
+                        <>
+                          <p className="text-[11px] text-[var(--studio-text-muted)] font-medium truncate">
+                            Intervalo de Sorteios
+                          </p>
+                          <p className="text-sm font-semibold text-[var(--studio-text)] font-mono tabular-nums truncate">
+                            {groupIntervalStats.avgDaysBetweenDraws}d
+                          </p>
+                          <p className="text-[11px] text-[var(--studio-text-muted)] font-mono tabular-nums truncate">
+                            {groupIntervalStats.stdDevDaysBetweenDraws !== null
+                              ? `Desvio ±${groupIntervalStats.stdDevDaysBetweenDraws}d`
+                              : '1 vit. por vencedor'}
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <p className="text-[11px] text-[var(--studio-text-muted)] font-medium truncate">
+                            Intervalo de Vitórias
+                          </p>
+                          <p className="text-sm font-semibold text-[var(--studio-text)] font-mono tabular-nums truncate">
+                            —
+                          </p>
+                          <p className="text-[11px] text-[var(--studio-text-muted)] font-mono tabular-nums truncate">
+                            Sem intervalos
+                          </p>
+                        </>
+                      )}
                     </div>
                   </div>
                 ) : (
@@ -1716,7 +1843,8 @@ export const ResultsModal = () => {
                           <option value="current_spell">{t('resultsModal.drySpell.sortCurrentSpell')}</option>
                         )}
                         <option value="record_spell">{t('resultsModal.drySpell.sortRecordSpell')}</option>
-                        <option value="max_streak">Maior Sequência</option>
+                        <option value="avg_interval">Média Entre Vitórias</option>
+                        <option value="interval_stddev">Desvio Entre Vitórias</option>
                         <option value="name">{t('resultsModal.drySpell.sortName')}</option>
                       </select>
 
@@ -1774,6 +1902,7 @@ export const ResultsModal = () => {
                         isLeader={isLeader}
                         isTiebreakerWinner={isTiebreakerWinner}
                         isTiedFirstUnresolved={isTiedFirstUnresolved}
+                        sortMode={drySpellSort}
                       />
                     );
                   })

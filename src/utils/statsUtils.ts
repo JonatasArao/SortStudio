@@ -35,6 +35,10 @@ export interface ParticipantStat {
   maxDrawsWithoutWin: number;
   avgDaysBetweenWins: number | null;
   avgDrawsBetweenWins: number | null;
+  stdDevDaysBetweenWins: number | null;
+  stdDevDrawsBetweenWins: number | null;
+  winDayIntervals: number[];
+  winDrawIntervals: number[];
   currentStreak: number;
   maxStreak: number;
   luckiestDayOfWeek: number | null;
@@ -46,6 +50,30 @@ export interface ParticipantStat {
   winTimestamps: number[];
   winHistory: WinEvent[]; // Sorted newest-first
   participationTimeline: DrawParticipationTick[]; // Chronological (oldest -> newest)
+}
+
+export interface GroupWinIntervalStats {
+  intervalCount: number;
+  multiWinnerCount: number;
+  avgDrawsBetweenWins: number | null;
+  stdDevDrawsBetweenWins: number | null;
+  avgDaysBetweenWins: number | null;
+  stdDevDaysBetweenWins: number | null;
+  avgDaysBetweenDraws: number | null;
+  stdDevDaysBetweenDraws: number | null;
+}
+
+function computeMean(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sum = values.reduce((acc, v) => acc + v, 0);
+  return Math.round((sum / values.length) * 10) / 10;
+}
+
+function computeStdDev(values: number[]): number | null {
+  if (values.length < 2) return null;
+  const mean = values.reduce((acc, v) => acc + v, 0) / values.length;
+  const variance = values.reduce((acc, v) => acc + (v - mean) ** 2, 0) / values.length;
+  return Math.round(Math.sqrt(variance) * 10) / 10;
 }
 
 const MS_PER_DAY = 86_400_000;
@@ -255,18 +283,23 @@ export function getParticipantStats(
     // Build WinEvents and inter-win gaps
     let maxDaysWithoutWin = hasWon ? daysWithoutWin : 0;
     let maxDrawsWithoutWin = hasWon ? drawsWithoutWin : 0;
-    let sumDaysBetweenWins = 0;
-    let validDayGapCount = 0;
     let maxStreak = hasWon ? 1 : 0;
     let currentRunStreak = 0;
+    const winDrawIntervals: number[] = [];
+    const winDayIntervals: number[] = [];
 
     const chronologicalEvents: WinEvent[] = chronologicalWins.map((entry, i) => {
       const prev = i > 0 ? chronologicalWins[i - 1] : null;
       const drawsSincePreviousWin = prev ? entry.drawIndex - prev.drawIndex - 1 : null;
+      const drawStep = prev ? entry.drawIndex - prev.drawIndex : null;
       const daysSincePreviousWin =
         prev && entry.timestamp !== null && prev.timestamp !== null
           ? diffCalendarDays(entry.timestamp, prev.timestamp)
           : null;
+
+      if (drawStep !== null) {
+        winDrawIntervals.push(drawStep);
+      }
 
       if (drawsSincePreviousWin !== null) {
         if (drawsSincePreviousWin > maxDrawsWithoutWin) {
@@ -289,8 +322,7 @@ export function getParticipantStats(
         if (daysSincePreviousWin > maxDaysWithoutWin) {
           maxDaysWithoutWin = daysSincePreviousWin;
         }
-        sumDaysBetweenWins += daysSincePreviousWin;
-        validDayGapCount++;
+        winDayIntervals.push(daysSincePreviousWin);
       }
 
       return {
@@ -317,13 +349,10 @@ export function getParticipantStats(
       }
     }
 
-    const avgDaysBetweenWins =
-      validDayGapCount > 0 ? Math.round((sumDaysBetweenWins / validDayGapCount) * 10) / 10 : null;
-
-    const avgDrawsBetweenWins =
-      hasWon && chronologicalWins.length > 1 && firstWin && lastWin
-        ? Math.round(((lastWin.drawIndex - firstWin.drawIndex) / (chronologicalWins.length - 1)) * 10) / 10
-        : null;
+    const avgDaysBetweenWins = computeMean(winDayIntervals);
+    const stdDevDaysBetweenWins = computeStdDev(winDayIntervals);
+    const avgDrawsBetweenWins = computeMean(winDrawIntervals);
+    const stdDevDrawsBetweenWins = computeStdDev(winDrawIntervals);
 
     // Luckiest weekday(s)
     const dayCounts = new Array(7).fill(0);
@@ -380,6 +409,10 @@ export function getParticipantStats(
       maxDrawsWithoutWin,
       avgDaysBetweenWins,
       avgDrawsBetweenWins,
+      stdDevDaysBetweenWins,
+      stdDevDrawsBetweenWins,
+      winDayIntervals,
+      winDrawIntervals,
       currentStreak,
       maxStreak,
       luckiestDayOfWeek,
@@ -393,4 +426,34 @@ export function getParticipantStats(
       participationTimeline,
     };
   });
+}
+
+export function getGroupWinIntervalStats(
+  stats: ParticipantStat[],
+  results: Result[],
+): GroupWinIntervalStats {
+  const pooledDrawIntervals = stats.flatMap((s) => s.winDrawIntervals);
+  const pooledDayIntervals = stats.flatMap((s) => s.winDayIntervals);
+  const multiWinnerCount = stats.filter((s) => s.winsCount >= 2).length;
+
+  const validTimestamps = results
+    .filter((r) => (r.type === "winner" || r.type === "grand_winner" || !r.type) && r.timestamp && r.timestamp > 0)
+    .map((r) => r.timestamp as number)
+    .sort((a, b) => a - b);
+
+  const drawDayGaps: number[] = [];
+  for (let i = 1; i < validTimestamps.length; i++) {
+    drawDayGaps.push(diffCalendarDays(validTimestamps[i], validTimestamps[i - 1]));
+  }
+
+  return {
+    intervalCount: pooledDrawIntervals.length,
+    multiWinnerCount,
+    avgDrawsBetweenWins: computeMean(pooledDrawIntervals),
+    stdDevDrawsBetweenWins: computeStdDev(pooledDrawIntervals),
+    avgDaysBetweenWins: computeMean(pooledDayIntervals),
+    stdDevDaysBetweenWins: computeStdDev(pooledDayIntervals),
+    avgDaysBetweenDraws: computeMean(drawDayGaps),
+    stdDevDaysBetweenDraws: computeStdDev(drawDayGaps),
+  };
 }
